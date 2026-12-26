@@ -5,19 +5,19 @@ import { Panel } from '@/components/archive-ui';
 import { cases, detective } from '@/lib/archive-data';
 
 export const metadata: Metadata = {
-  title: 'Следователь Максим Орлов — Архив города Н.',
+  title: 'Следователь Джеймс Келлер — Архив Белмонда',
   description:
-    'Личное дело следователя Максима Орлова: биография, дела в производстве и следственные материалы.',
+    'Личное дело следователя Джеймса Келлера: биография, дела в производстве и следственные материалы.',
   openGraph: {
-    title: 'Следователь Максим Орлов — Архив города Н.',
-    description: 'Личное дело следователя Максима Орлова.',
+    title: 'Следователь Джеймс Келлер — Архив Белмонда',
+    description: 'Личное дело следователя Джеймса Келлера.',
   },
 };
 
 export default function DetectivePage() {
   return (
     <div className="mx-auto grid max-w-[1400px] gap-4 px-4 py-6 sm:px-6 lg:grid-cols-[1fr_400px]">
-      <Panel title="Детектив Орлов" back="Назад к архиву" backTo="/">
+      <Panel title="Детектив Келлер" back="Назад к архиву" backTo="/">
         <DetectiveCard expandable={false} />
       </Panel>
 

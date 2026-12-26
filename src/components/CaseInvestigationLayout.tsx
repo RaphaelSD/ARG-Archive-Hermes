@@ -40,20 +40,13 @@ import {
 } from 'lucide-react';
 
 
-// Import raw archival data
-import rawCaseMeta from '../../content/cases/case-001/case.json';
-import rawCaseDocs from '../../content/cases/case-001/documents.json';
-import rawCaseCalls from '../../content/cases/case-001/calls.json';
-import rawCasePeople from '../../content/cases/case-001/people.json';
-import rawCaseTimeline from '../../content/cases/case-001/timeline.json';
 import { useCaseEngine } from '@/lib/engine/useCaseEngine';
 import { isConditionMet } from '@/lib/engine/evaluator';
 import { BackgroundMusic } from '@/components/background-music';
 import { InterviewDialog } from '@/components/interview-dialog';
 import { CityMap } from '@/components/city-map';
 import { InvestigativeTerminal } from '@/components/investigative-terminal';
-import { getCaseById } from '@/lib/cases/loader';
-import type { CaseFile } from '@/lib/archive-data';
+import { detective, type CaseFile } from '@/lib/archive-data';
 
 export type HotspotItem = {
   id: string;
@@ -83,6 +76,8 @@ export type CaseMaterial = {
   subNote?: string;
   search_tags?: string[];
   hotspots?: HotspotItem[];
+  unlockCondition?: import('@/lib/engine/types').UnlockCondition;
+  autoUnlock?: boolean;
   unlockedByDefault?: boolean;
   access_level?: 'unlocked' | 'locked' | 'hidden';
   duration?: string;
@@ -106,52 +101,6 @@ export type CaseCharacter = {
   linkedEvidence?: string[];
 };
 
-// Fallback hotspots for P01 room overview
-const P01_HOTSPOTS: HotspotItem[] = [
-  {
-    id: 'bed',
-    name: 'Кровать',
-    x: 28.5,
-    y: 62.5,
-    iconType: 'dot',
-    description: 'Тело Клары Вэнс обнаружено поверх покрывала. Видимых следов ожесточенной борьбы нет. Предположительная причина — асфиксия.',
-  },
-  {
-    id: 'nightstand',
-    name: 'Тумбочка',
-    x: 34.5,
-    y: 53.5,
-    iconType: 'dot',
-    description: 'На прикроватной тумбочке у лампы обнаружены женские наручные часы Клары. Механизм остановлен на 03:00.',
-    resultEvidenceId: 'P03',
-  },
-  {
-    id: 'window',
-    name: 'Окно',
-    x: 48.0,
-    y: 46.0,
-    iconType: 'dot',
-    description: 'Окно номера 12 закрыто на внутренний шпингалет. Следов проникновения снаружи не обнаружено.',
-  },
-  {
-    id: 'mirror',
-    name: 'Зеркало',
-    x: 68.0,
-    y: 50.5,
-    iconType: 'user',
-    description: 'Большое зеркало на туалетном столике плотно завешено плотной темной тканью. Странная деталь — для сушки ткани это не подходит.',
-    resultEvidenceId: 'P02',
-  },
-  {
-    id: 'door',
-    name: 'Дверь',
-    x: 70.0,
-    y: 68.5,
-    iconType: 'dot',
-    description: 'Входная дверь была заперта снаружи на ключ. Сам ключ в номере не обнаружен. Чемодан жертвы стоит нераспакованным.',
-  },
-];
-
 const TOTAL_INVESTIGATION_TIME = 20 * 60; // 20 минут в секундах (1200 сек)
 
 const FINALE_TEXT_PARAGRAPHS = [
@@ -164,25 +113,6 @@ const FINALE_TEXT_PARAGRAPHS = [
 
 const FINALE_FULL_TEXT = FINALE_TEXT_PARAGRAPHS.join('\n\n');
 
-const playKeyClickSound = () => {
-  try {
-    if (typeof window === 'undefined') return;
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioContextClass) return;
-    const ctx = new AudioContextClass();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(320 + Math.random() * 80, ctx.currentTime);
-    gain.gain.setValueAtTime(0.015, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.04);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.04);
-  } catch {}
-};
-
 const formatTime = (seconds: number) => {
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
@@ -191,49 +121,29 @@ const formatTime = (seconds: number) => {
 
 export default function CaseInvestigationLayout({
   caseFile,
+  userId,
   playerEmail = '',
 }: {
-  caseFile?: any;
+  caseFile: CaseFile;
+  userId?: number;
   playerEmail?: string;
-} = {}) {
+}) {
   // ==========================================================
   // 1. СНАЧАЛА ВСЕ ХУКИ (useState, useEffect, useMemo, useRef)
   // ==========================================================
-  const caseId = caseFile?.id || rawCaseMeta?.id || 'case-001';
 
-  // Состояние разблокированных материалов: на старте открыт только 1 стартовый материал (D01)
-  const [unlockedDocIds, setUnlockedDocIds] = useState<string[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem(`arg_unlocked_docs_${caseId}`);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        }
-      } catch {}
+  const firstId = caseFile.intro?.startingClues?.[0]?.evidenceId ?? caseFile.documents[0]?.id ?? 'D01';
+  const [selectedItemId, selectItem] = useState(firstId);
+  const setSelectedItemId = (id: string) => {
+    selectItem(id);
+    if (window.innerWidth < 1024) {
+      requestAnimationFrame(() => document.getElementById('case-viewer')?.scrollIntoView({ block: 'start' }));
     }
-    return ['D01']; // Стартовый материал: Рапорт патрульного
-  });
-
-  const [selectedItemId, setSelectedItemId] = useState<string>('D01');
-  const [activeTab, setActiveTab] = useState<'people' | 'orlov' | 'diary'>('people');
+  };
+  const [activeTab, setActiveTab] = useState<'people' | 'keller' | 'diary'>('people');
   const [selectedCharacterId, setSelectedCharacterId] = useState<string>('char_clara');
 
   // Дедукция: игрок сам выбирает три материала, образующих повторяющийся «почерк» преступника
-  const [deductionPicks, setDeductionPicks] = useState<string[]>(['', '', '']);
-  const deductionKey = `arg_deduction_picks_${caseId}`;
-  useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(deductionKey) ?? 'null');
-      if (Array.isArray(saved) && saved.length === 3) setDeductionPicks(saved.map((x) => (typeof x === 'string' ? x : '')));
-    } catch {}
-  }, [deductionKey]);
-  useEffect(() => {
-    try {
-      localStorage.setItem(deductionKey, JSON.stringify(deductionPicks));
-    } catch {}
-  }, [deductionKey, deductionPicks]);
-  const [deductionConfirmedLocal, setDeductionConfirmed] = useState(false);
   const [deductionMisses, setDeductionMisses] = useState(0);
   const [deductionMessage, setDeductionMessage] = useState<string | null>(null);
 
@@ -245,17 +155,11 @@ export default function CaseInvestigationLayout({
   const [isNewBannerVisible, setIsNewBannerVisible] = useState(true);
 
   // Поиск и ввод ключей разблокировки
-  const [searchQuery, setSearchQuery] = useState('');
   const [keyInput, setKeyInput] = useState('');
   const [unlockFeedback, setUnlockFeedback] = useState<{
     message: string;
     type: 'success' | 'error' | 'info';
   } | null>(null);
-
-  // Заметки с автосохранением в localStorage
-  const [notesText, setNotesText] = useState(
-    'Здесь можно делать заметки, фиксировать версии и вопросы...'
-  );
 
   // Модальные окна
   const [activeHotspotModal, setActiveHotspotModal] = useState<HotspotItem | null>(null);
@@ -267,12 +171,7 @@ export default function CaseInvestigationLayout({
 
   // Игровой движок: допросы, карта, терминал, хотспоты. Хранит состояние расследования
   // (просмотренные улики, заданные вопросы, исследованные места) и проверяет условия разблокировки.
-  const engineCaseFile = (
-    caseFile && Array.isArray(caseFile.documents) && caseFile.documents.length > 0
-      ? caseFile
-      : getCaseById('001')
-  ) as CaseFile;
-  const engine = useCaseEngine({ caseFile: engineCaseFile, isGuest: !playerEmail });
+  const engine = useCaseEngine({ caseFile, userId });
   const [activePanel, setActivePanel] = useState<'interviews' | 'map' | 'terminal' | null>(null);
   const [activeInterviewId, setActiveInterviewId] = useState<string | null>(null);
 
@@ -280,121 +179,47 @@ export default function CaseInvestigationLayout({
   // СОСТОЯНИЯ ТАЙМЕРА И ФИНАЛЬНОЙ КАТ-СЦЕНЫ
   // ----------------------------------------------------------
 
-  // Таймер обратного отсчета расследования (20:00)
-  const [timeLeft, setTimeLeft] = useState<number>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const storedEnd = localStorage.getItem(`arg_timer_end_${caseId}`);
-        if (storedEnd) {
-          const diff = Math.max(0, Math.floor((parseInt(storedEnd, 10) - Date.now()) / 1000));
-          return diff;
-        } else {
-          const endTime = Date.now() + TOTAL_INVESTIGATION_TIME * 1000;
-          localStorage.setItem(`arg_timer_end_${caseId}`, endTime.toString());
-          return TOTAL_INVESTIGATION_TIME;
-        }
-      } catch {}
-    }
-    return TOTAL_INVESTIGATION_TIME;
-  });
+  const { state, markEvidenceViewed, isLoaded } = engine;
+  const deductionPicks = state.deductionPicks ?? ['', '', ''];
+  const notesText = state.notes?.find(n => n?.id === 'notebook')?.text ?? '';
+  const isFinaleActive = state.solvedQuestions.includes('case_completed');
+  const [finaleCharIndex, setFinaleCharIndex] = useState(FINALE_FULL_TEXT.length);
+  const [isFinaleTypingDone, setIsFinaleTypingDone] = useState(true);
+  const audioContext = useRef<AudioContext | null>(null);
+  useEffect(() => () => { void audioContext.current?.close(); }, []);
+  const playKeyClickSound = () => {
+    const ctx = audioContext.current;
+    if (!ctx || ctx.state !== 'running') return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.value = 320 + Math.random() * 80;
+    gain.gain.setValueAtTime(0.015, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.04);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.04);
+  };
 
-  const [isTimerExpired, setIsTimerExpired] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const storedEnd = localStorage.getItem(`arg_timer_end_${caseId}`);
-        if (storedEnd && parseInt(storedEnd, 10) <= Date.now()) {
-          return true;
-        }
-      } catch {}
-    }
-    return false;
-  });
-
-  // Завершенные дедукции дела
-  const [completedDeductions, setCompletedDeductions] = useState<string[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem(`arg_completed_deductions_${caseId}`);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed)) return parsed;
-        }
-      } catch {}
-    }
-    return [];
-  });
-
-  // Финальная кат-сцена (TEXT-05)
-  const [isFinaleActive, setIsFinaleActive] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        return localStorage.getItem(`arg_finale_active_${caseId}`) === 'true';
-      } catch {}
-    }
-    return false;
-  });
-
-  const [finaleCharIndex, setFinaleCharIndex] = useState<number>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        if (localStorage.getItem(`arg_finale_active_${caseId}`) === 'true') {
-          return FINALE_FULL_TEXT.length;
-        }
-      } catch {}
-    }
-    return 0;
-  });
-
-  const [isFinaleTypingDone, setIsFinaleTypingDone] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        if (localStorage.getItem(`arg_finale_active_${caseId}`) === 'true') {
-          return true;
-        }
-      } catch {}
-    }
-    return false;
-  });
-
-  // Таймер обратного отсчета расследования (20:00) с автосохранением в localStorage
+  const timerKey = 'arg_timer_end_' + engine.scope;
+  const [deadline, setDeadline] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(TOTAL_INVESTIGATION_TIME);
+  const isTimerExpired = timeLeft === 0;
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (!isLoaded || isFinaleActive) return;
+    let saved = 0;
+    try { saved = Number(localStorage.getItem(timerKey)); } catch {}
+    setDeadline(Number.isFinite(saved) && saved > 0 ? saved : Date.now() + TOTAL_INVESTIGATION_TIME * 1000);
+  }, [timerKey, isLoaded, isFinaleActive]);
 
-    let storedEnd = localStorage.getItem(`arg_timer_end_${caseId}`);
-    if (!storedEnd) {
-      const end = Date.now() + TOTAL_INVESTIGATION_TIME * 1000;
-      localStorage.setItem(`arg_timer_end_${caseId}`, end.toString());
-      storedEnd = end.toString();
-    }
-
-    const endTimestamp = parseInt(storedEnd, 10);
-
-    const checkTime = () => {
-      const remaining = Math.max(0, Math.floor((endTimestamp - Date.now()) / 1000));
-      setTimeLeft(remaining);
-      if (remaining <= 0) {
-        setIsTimerExpired(true);
-      }
-    };
-
-    checkTime();
-    const interval = setInterval(checkTime, 1000);
-    return () => clearInterval(interval);
-  }, [caseId]);
-
-  // Сохранение разблокированных документов в localStorage
   useEffect(() => {
-    try {
-      localStorage.setItem(`arg_unlocked_docs_${caseId}`, JSON.stringify(unlockedDocIds));
-    } catch {}
-  }, [unlockedDocIds, caseId]);
-
-  // Сохранение выполненных дедукций в localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem(`arg_completed_deductions_${caseId}`, JSON.stringify(completedDeductions));
-    } catch {}
-  }, [completedDeductions, caseId]);
+    if (!deadline || isFinaleActive) return;
+    try { localStorage.setItem(timerKey, String(deadline)); } catch {}
+    const tick = () => setTimeLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    tick();
+    const interval = window.setInterval(tick, 1000);
+    return () => window.clearInterval(interval);
+  }, [timerKey, deadline, isFinaleActive]);
 
   // Эффект печатной машинки для финальной кат-сцены TEXT-05
   useEffect(() => {
@@ -413,103 +238,48 @@ export default function CaseInvestigationLayout({
     }
   }, [isFinaleActive, finaleCharIndex]);
 
-  // Загрузка заметок из localStorage
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(`arg_case_notes_${caseId}`);
-      if (saved) setNotesText(saved);
-    } catch {}
-  }, [caseId]);
-
-  // ==========================================================
   // 2. ДИНАМИЧЕСКИЕ ДАННЫЕ И ВЫЧИСЛЕНИЯ
   // ==========================================================
 
-  // Все документы дела (из props или rawCaseDocs)
-  const allDocuments: CaseMaterial[] = useMemo(() => {
-    const raw = (caseFile?.documents && caseFile.documents.length > 0)
-      ? caseFile.documents
-      : rawCaseDocs;
-    return raw.map((d: any) => ({
-      ...d,
-      type: (d.type || d.kind || 'document') as CaseMaterial['type'],
-      kind: (d.kind || d.type || 'document') as CaseMaterial['kind'],
-      hotspots: d.id === 'P01' ? (d.hotspots || P01_HOTSPOTS) : d.hotspots,
-    }));
-  }, [caseFile?.documents]);
+  const allDocuments: CaseMaterial[] = useMemo(() => caseFile.documents.map(d => ({
+    ...d,
+    kind: d.kind as CaseMaterial['kind'],
+    description: d.meta,
+    hotspots: d.hotspots?.map(h => ({ ...h, name: h.title, x: h.x * 100, y: h.y * 100 })),
+  })), [caseFile.documents]);
 
   // Звонки (из calls.json или caseFile)
   const allCalls: CaseMaterial[] = useMemo(() => {
-    const raw = caseFile?.callLog?.rows || rawCaseCalls || [];
-    return raw.map((c: any) => ({
-      id: c.id,
+    const raw = caseFile.callLog?.rows ?? [];
+    return raw.map((c, index) => ({
+      id: c.id ?? `call-${index}`,
       type: 'call' as const,
       kind: 'call' as const,
       title: `Звонок: ${c.time || c.number}`,
-      date: `13.10.1999, ${c.time || '22:00'}`,
+      date: `${c.date}.1999, ${c.time}`,
       author: 'АТС Pinecrest',
       source: 'Выписка телефонных соединений',
       caller: c.caller || c.number,
       recipient: c.recipient,
       duration: c.duration,
       summary: c.summary,
-      content: `ВЫПИСКА АТС // ЗВОНОК ${c.id}\nВремя: ${c.time}\nНомер: ${c.number}\nНаправление: ${c.direction || '—'}\nАбонент: ${c.caller || '—'} -> ${c.recipient || '—'}\nДлительность: ${c.duration || '—'}\nСтатус: ${c.status || '—'}\n\nСВОДКА:\n${c.summary || 'Нет комментариев'}`,
-      search_tags: ['звонки', 'биллинг', 'атс', c.caller?.toLowerCase(), c.recipient?.toLowerCase()].filter(Boolean),
+      content: `ВЫПИСКА АТС // ${c.date}.1999\nВремя: ${c.time}\nНомер: ${c.number}\nНаправление: ${c.type || '—'}\nАбонент: ${c.caller || '—'} -> ${c.recipient || '—'}\nДлительность: ${c.duration || '—'}\nСтатус: ${c.status === 'UNANSWERED' ? 'без ответа' : 'соединение установлено'}\n\nСВОДКА:\n${c.summary || 'Нет комментариев'}`,
     }));
   }, [caseFile?.callLog?.rows]);
 
-  // Персонажи дела (из people.json или caseFile.people)
-  const allPeople: CaseCharacter[] = useMemo(() => {
-    return caseFile?.people || rawCasePeople || [];
-  }, [caseFile?.people]);
+  const allPeople = caseFile.people ?? [];
+  const timelineEntries = caseFile.timeline.filter(t => isConditionMet(t.unlockCondition, state));
 
-  // Хронология дела
-  const allTimelineEntries = useMemo(() => {
-    return caseFile?.timeline || rawCaseTimeline || [];
-  }, [caseFile?.timeline]);
-  const timelineEntries = useMemo(() => {
-    return (allTimelineEntries as any[]).filter((t) => {
-      if (!t?.unlockCondition) return true;
-      try {
-        return isConditionMet(t.unlockCondition, {
-          ...engine.state,
-          viewedEvidence: Array.from(new Set([...(engine.state.viewedEvidence ?? []), ...unlockedDocIds])),
-        } as any);
-      } catch {
-        return true;
-      }
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allTimelineEntries, engine.state, unlockedDocIds]);
-
-  // Проверка, разблокирован ли документ
-  const isDocUnlocked = (id: string) => {
-    return unlockedDocIds.includes(id) || (engine.state.viewedEvidence ?? []).includes(id);
-  };
-
-  // Открытый на столе материал считается просмотренным (для условий вида «улика изучена»)
+  // A tag grants access, but only opening the document counts as reading it.
+  const unlocked = new Set([firstId, ...(state.unlockedDocuments ?? []), ...state.viewedEvidence]);
+  for (const doc of allDocuments) {
+    if (doc.autoUnlock && doc.unlockCondition && isConditionMet(doc.unlockCondition, state)) unlocked.add(doc.id);
+  }
+  const isDocUnlocked = (id: string) => unlocked.has(id);
+  const canRead = isDocUnlocked(selectedItemId) || allCalls.some(c => c.id === selectedItemId);
   useEffect(() => {
-    if (engine.isLoaded && isDocUnlocked(selectedItemId)) {
-      engine.markEvidenceViewed(selectedItemId);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedItemId, engine.isLoaded, unlockedDocIds]);
-
-  // Материалы с autoUnlock (итоговые выводы, архивные карточки) открываются сами, когда выполнено условие
-  useEffect(() => {
-    if (!engine.isLoaded) return;
-    const condState = {
-      ...engine.state,
-      viewedEvidence: Array.from(new Set([...(engine.state.viewedEvidence ?? []), ...unlockedDocIds])),
-    } as any;
-    const ready = (allDocuments as any[]).filter(
-      (d) => d.autoUnlock && !unlockedDocIds.includes(d.id) && d.unlockCondition && isConditionMet(d.unlockCondition, condState)
-    );
-    if (ready.length > 0) {
-      setUnlockedDocIds((prev) => Array.from(new Set([...prev, ...ready.map((d) => d.id)])));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine.state, engine.isLoaded, unlockedDocIds, allDocuments]);
+    if (isLoaded && canRead) markEvidenceViewed(selectedItemId);
+  }, [selectedItemId, isLoaded, canRead, markEvidenceViewed]);
 
   // Открыть материал из окна допроса, карты или терминала
   const openEvidenceFromPanel = (evidenceId: string) => {
@@ -535,31 +305,19 @@ export default function CaseInvestigationLayout({
   }, [allDocuments]);
 
   // Новые разблокированные материалы (для подкатегории "НОВЫЕ МАТЕРИАЛЫ")
-  const newMaterials = useMemo(() => {
-    return allDocuments
-      .filter((d) => isDocUnlocked(d.id) && (d.kind === 'photo' || d.id === 'D01' || d.id === 'D02'))
-      .slice(0, 3);
-  }, [allDocuments, unlockedDocIds]);
-
-  // Текущий выбранный элемент в просмотрщике
-  const currentItem: CaseMaterial = useMemo(() => {
-    // 1. Ищем среди документов дела
-    const doc = allDocuments.find((d) => d.id === selectedItemId);
-    if (doc) return doc;
-
-    // 2. Ищем среди звонков
-    const call = allCalls.find((c) => c.id === selectedItemId);
-    if (call) return call;
-
-    // 3. Fallback: первый открытый документ
-    const firstUnlocked = allDocuments.find((d) => isDocUnlocked(d.id)) || allDocuments[0];
-    return firstUnlocked;
-  }, [allDocuments, allCalls, selectedItemId, unlockedDocIds]);
+  const newMaterials = allDocuments.filter(d => isDocUnlocked(d.id) && !state.viewedEvidence.includes(d.id)).slice(-3);
+  const currentItem: CaseMaterial = (canRead && allDocuments.find(d => d.id === selectedItemId))
+    || allCalls.find(c => c.id === selectedItemId)
+    || allDocuments.find(d => d.id === firstId) || allDocuments[0] || { id: '', title: '' };
+  const inspectionImage = currentItem.mediaUrl || currentItem.image_asset ||
+    (currentItem.content?.startsWith('/images/') ? currentItem.content : undefined);
+  const previewMap = currentItem.id === 'MAP-01';
 
   // Проверка открытости персонажа:
   // Клара Вэнс и горничная Джулия известны сразу из рапорта D01.
   // Остальные открываются, если разблокированы связанные с ними улики (или упомянуты в найденных тегах).
   const isCharacterUnlocked = (char: CaseCharacter) => {
+    if (!char) return false;
     if (char.id === 'char_clara' || char.id === 'char_julia') return true;
     const viewed = engine.state.viewedEvidence ?? [];
     // Человек становится известен, когда изучен связанный с ним материал или стал доступен его допрос
@@ -567,9 +325,7 @@ export default function CaseInvestigationLayout({
     return (engine.availableInterviews ?? []).some((iv: any) => iv.personId === char.id);
   };
 
-  const activeCharacter = useMemo(() => {
-    return allPeople.find((p) => p.id === selectedCharacterId) || allPeople[0];
-  }, [allPeople, selectedCharacterId]);
+  const activeCharacter = allPeople.find(p => p.id === selectedCharacterId) ?? allPeople[0];
 
   // ==========================================================
   // 3. ИГРОВЫЕ ДЕЙСТВИЯ (UNLOCK, HOTSPOTS, NOTES)
@@ -589,7 +345,7 @@ export default function CaseInvestigationLayout({
   );
 
   const isDeductionSetCorrect = (picks: string[]) => {
-    if (picks.some((id) => !id) || new Set(picks).size !== picks.length) return false;
+    if (picks.length !== 3 || picks.some((id) => !isDocUnlocked(id)) || new Set(picks).size !== picks.length) return false;
     return DEDUCTION_CONSTANTS.every((group) => picks.some((id) => group.includes(id)));
   };
 
@@ -599,7 +355,6 @@ export default function CaseInvestigationLayout({
       return;
     }
     if (isDeductionSetCorrect(deductionPicks)) {
-      setDeductionConfirmed(true);
       setDeductionMessage(null);
       engine.solveQuestion('archive_unlocked');
       return;
@@ -613,88 +368,25 @@ export default function CaseInvestigationLayout({
     );
   };
 
-  const deductionConfirmed = deductionConfirmedLocal || (engine.state.solvedQuestions ?? []).includes('archive_unlocked');
-  const isAllThreeCluesFound = deductionConfirmed;
-  const archiveMatchFound = ['archive_hit_A118', 'archive_hit_C204'].every((id) => (engine.state.solvedQuestions ?? []).includes(id));
-  const isFinalDeductionUnlocked = completedDeductions.includes('ded_unknown_visitor_confirmed');
-
-  // Запуск финальной кат-сцены (ded_unknown_visitor_confirmed + старые архивные дела)
+  const deductionConfirmed = engine.isArchiveUnlocked;
+  const archiveMatchFound = deductionConfirmed && ['archive_hit_A118', 'archive_hit_C204'].every(id => state.solvedQuestions.includes(id));
+  const canFinish = archiveMatchFound && state.solvedQuestions.includes('Q01');
   const handleTriggerFinale = () => {
-    const updatedDeductions = Array.from(
-      new Set([...completedDeductions, 'ded_unknown_visitor_confirmed'])
-    );
-    setCompletedDeductions(updatedDeductions);
-
-    const updatedDocs = Array.from(
-      new Set([...unlockedDocIds, 'D10', 'A01', 'A02', 'A03', 'N01'])
-    );
-    setUnlockedDocIds(updatedDocs);
-
-    setIsFinaleActive(true);
+    if (!canFinish) return;
+    try { audioContext.current = new AudioContext(); } catch {}
     setFinaleCharIndex(0);
     setIsFinaleTypingDone(false);
-
-    try {
-      localStorage.setItem(`arg_finale_active_${caseId}`, 'true');
-      localStorage.setItem(`arg_completed_deductions_${caseId}`, JSON.stringify(updatedDeductions));
-      localStorage.setItem(`arg_unlocked_docs_${caseId}`, JSON.stringify(updatedDocs));
-      localStorage.setItem('arg_case_001_status', 'completed');
-      localStorage.setItem('arg_case_status_001', 'completed');
-    } catch {}
+    engine.solveQuestion('case_completed');
   };
 
-  const handleRestartTimer = () => {
-    try {
-      const newEnd = Date.now() + TOTAL_INVESTIGATION_TIME * 1000;
-      localStorage.setItem(`arg_timer_end_${caseId}`, newEnd.toString());
-      setTimeLeft(TOTAL_INVESTIGATION_TIME);
-      setIsTimerExpired(false);
-    } catch {}
-  };
-
-  const handleReturnToMainMenu = () => {
-    try {
-      localStorage.setItem('arg_case_001_status', 'completed');
-      localStorage.setItem('arg_case_status_001', 'completed');
-    } catch {}
+  const handleRestartTimer = () => setDeadline(Date.now() + TOTAL_INVESTIGATION_TIME * 1000);
+  const handleReturnToMainMenu = async () => {
+    await engine.flushProgress();
     window.location.href = '/';
   };
-
-  // Полный сброс состояния движка: локально и на сервере (для вошедших игроков)
-  const clearEngineProgress = async () => {
-    try {
-      localStorage.removeItem(`arg_case_state_${engineCaseFile.id}`);
-      localStorage.removeItem(`arg_terminal_solved_${engineCaseFile.id}`);
-      localStorage.removeItem(`arg_player_notes_${engineCaseFile.id}`);
-      localStorage.removeItem(`arg_deduction_picks_${caseId}`);
-    } catch {}
-    if (playerEmail) {
-      try {
-        await fetch('/api/progress', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            caseId: engineCaseFile.id,
-            progress: 0,
-            solvedQuestions: [],
-            viewedEvidence: [],
-            notes: [],
-          }),
-        });
-      } catch {}
-    }
-  };
-
   const handleRestartEntireInvestigation = async () => {
-    await clearEngineProgress();
-    try {
-      localStorage.removeItem(`arg_unlocked_docs_${caseId}`);
-      localStorage.removeItem(`arg_completed_deductions_${caseId}`);
-      localStorage.removeItem(`arg_finale_active_${caseId}`);
-      localStorage.removeItem(`arg_timer_end_${caseId}`);
-      localStorage.removeItem(`arg_case_notes_${caseId}`);
-    } catch {}
-    window.location.reload();
+    if (await engine.resetProgress()) window.location.reload();
+    else window.alert('Не удалось сбросить прогресс. Проверьте соединение и повторите попытку.');
   };
 
   const handleSkipTyping = () => {
@@ -705,23 +397,8 @@ export default function CaseInvestigationLayout({
   // Ввод ключа / разблокировка
   const handleUnlockKey = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const query = keyInput.trim().toLowerCase();
+    const query = keyInput.trim().toLowerCase().replace(/ё/g, 'е').replace(/^(?:№\s*)?12$/, 'номер 12');
     if (!query) return;
-
-    // Проверка специальных триггеров финала расследования
-    // Только для разработки: быстрый переход к финалу. На боевом сайте слова-триггеры не работают,
-    // финал открывается через блок «Синтез улик».
-    if (process.env.NODE_ENV === 'development' && query === 'ded_unknown_visitor_confirmed') {
-      setUnlockFeedback({
-        message: '⚡ [ФИНАЛЬНАЯ ДЕДУКЦИЯ]: Подтвержден неизвестный посетитель! Переход к закрытию дела...',
-        type: 'success',
-      });
-      setTimeout(() => {
-        handleTriggerFinale();
-      }, 600);
-      setKeyInput('');
-      return;
-    }
 
     if (query.length < 3) {
       setUnlockFeedback({
@@ -731,11 +408,6 @@ export default function CaseInvestigationLayout({
       return;
     }
 
-    // Состояние для проверки условий: открытые материалы считаются изученными
-    const conditionState = {
-      ...engine.state,
-      viewedEvidence: Array.from(new Set([...(engine.state.viewedEvidence ?? []), ...unlockedDocIds])),
-    };
     let blockedByCondition = 0;
 
     // Ищем заблокированные материалы, совпадающие по search_tags, названию или id
@@ -743,7 +415,7 @@ export default function CaseInvestigationLayout({
       if (isDocUnlocked(doc.id)) return false;
 
       const matchesTag = doc.search_tags?.some((tag) => {
-        const t = tag.toLowerCase();
+        const t = tag.toLowerCase().replace(/ё/g, 'е');
         return t === query || query.includes(t) || t.includes(query);
       });
       const matchesTitle = doc.title.toLowerCase().includes(query);
@@ -754,7 +426,7 @@ export default function CaseInvestigationLayout({
       if (!(matchesTag || matchesTitle || matchesId)) return false;
 
       // Материал открывается ключом только если выполнены его условия (допрос, осмотр, дедукция...)
-      if (!isConditionMet((doc as any).unlockCondition, conditionState)) {
+      if (!isConditionMet(doc.unlockCondition, state)) {
         blockedByCondition += 1;
         return false;
       }
@@ -763,8 +435,7 @@ export default function CaseInvestigationLayout({
 
     if (newlyUnlocked.length > 0) {
       const newIds = newlyUnlocked.map((d) => d.id);
-      const updated = Array.from(new Set([...unlockedDocIds, ...newIds]));
-      setUnlockedDocIds(updated);
+      engine.unlockDocuments(newIds);
 
       // Автоматически открываем первый разблокированный документ
       setSelectedItemId(newlyUnlocked[0].id);
@@ -808,7 +479,9 @@ export default function CaseInvestigationLayout({
   // Клик по заблокированному материалу
   const handleLockedItemClick = (item: CaseMaterial) => {
     setUnlockFeedback({
-      message: `🔒 Материал заблокирован. Введите тег в консоль ниже.`,
+      message: isConditionMet(item.unlockCondition, state)
+        ? 'Введите ключевое слово из материалов дела в консоль.'
+        : 'Продолжайте расследование. Для доступа к этому материалу одного ключевого слова недостаточно.',
       type: 'error',
     });
     if (unlockInputRef.current) {
@@ -823,10 +496,8 @@ export default function CaseInvestigationLayout({
     if (hotspot.resultEvidenceId) {
       const targetId = hotspot.resultEvidenceId;
       if (!isDocUnlocked(targetId)) {
-        const updated = Array.from(new Set([...unlockedDocIds, targetId]));
-        setUnlockedDocIds(updated);
         setUnlockFeedback({
-          message: `[УЛИКА ОБНАРУЖЕНА]: При детальном осмотре обнаружен новый материал «${targetId}»!`,
+          message: `[УЛИКА ОБНАРУЖЕНА]: При детальном осмотре обнаружен новый материал «${allDocuments.find(d => d.id === targetId)?.title}»!`,
           type: 'success',
         });
       }
@@ -843,42 +514,54 @@ export default function CaseInvestigationLayout({
     setActiveHotspotModal(hotspot);
   };
 
-  // Сохранение заметок
   const handleNotesChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const val = e.target.value;
-    setNotesText(val);
-    try {
-      localStorage.setItem(`arg_case_notes_${caseId}`, val);
-    } catch {}
+    const other = (state.notes ?? []).filter(n => n?.id !== 'notebook');
+    engine.syncNotes([...other, { id: 'notebook', text: e.target.value }]);
   };
 
-  // Сброс прогресса (для тестирования)
   const handleResetProgress = () => {
-    if (confirm('Сбросить весь игровой прогресс к стартовому состоянию (1 материал)?')) {
-      try {
-        localStorage.removeItem(`arg_unlocked_docs_${caseId}`);
-        localStorage.removeItem(`arg_completed_deductions_${caseId}`);
-        localStorage.removeItem(`arg_finale_active_${caseId}`);
-        localStorage.removeItem(`arg_timer_end_${caseId}`);
-        localStorage.removeItem(`arg_case_notes_${caseId}`);
-        setUnlockedDocIds(['D01']);
-        setSelectedItemId('D01');
-        setCompletedDeductions([]);
-        setIsFinaleActive(false);
-        setFinaleCharIndex(0);
-        setIsFinaleTypingDone(false);
-        setIsTimerExpired(false);
-        setTimeLeft(TOTAL_INVESTIGATION_TIME);
-        setUnlockFeedback(null);
-      } catch {}
-      // Состояние движка (допросы, карта, хотспоты) сбрасывается вместе со страницей
-      clearEngineProgress().finally(() => window.location.reload());
+    if (confirm('Начать дело заново? Все найденные улики и ваши заметки будут удалены.')) {
+      void handleRestartEntireInvestigation();
     }
   };
 
   // Доступные фотографии для пагинации
   const unlockedPhotos = photosList.filter((p) => isDocUnlocked(p.id));
   const currentPhotoIndex = unlockedPhotos.findIndex((p) => p.id === currentItem.id);
+
+  const comparison = unlockedPhotos.find(p => p.id !== currentItem.id);
+  const objective = !isDocUnlocked('P01') ? 'Прочитайте рапорт. Введите название гостиницы или номер комнаты в консоль.'
+    : !isDocUnlocked('P02') || !isDocUnlocked('P03') ? 'Осмотрите обе отметки на общем снимке номера.'
+    : !isDocUnlocked('D04') ? 'Найдите в консоли журнал портье. Сверьте время визитов с показаниями.'
+    : !state.viewedEvidence.includes('D04') ? 'Прочитайте журнал регистрации гостиницы.'
+    : !state.viewedEvidence.includes('clue_porter_slept') ? 'Проверьте запись об обходе. Предъявите портье журнал и расспросите о смене.'
+    : !state.askedQuestions.includes('q_thomas_02') ? 'Спросите Томаса Вэйла, где он провёл вечер.'
+    : !state.exploredLocations.includes('loc_lantern_bar') ? 'Проверьте рассказ Томаса на карте. Осмотрите бар.'
+    : !state.viewedEvidence.includes('clue_thomas_left_bar') ? 'Вернитесь к Томасу с показаниями бармена.'
+    : !state.solvedQuestions.includes('Q01') ? 'Ответьте в терминале на вопрос о времени после 00:30.'
+    : !deductionConfirmed ? 'Сопоставьте три улики. Сверьте опись вещей с показаниями подруги Клары.'
+    : !archiveMatchFound ? 'Найдите похожие дела в архивном поиске терминала.'
+    : 'Изучите архивные карточки. Завершите расследование в терминале.';
+  const goToObjective = () => {
+    if (!isDocUnlocked('P01') || (!isDocUnlocked('D04') && isDocUnlocked('P02') && isDocUnlocked('P03'))) {
+      unlockInputRef.current?.focus();
+    } else if (!isDocUnlocked('P02') || !isDocUnlocked('P03')) setSelectedItemId('P01');
+    else if (!state.viewedEvidence.includes('D04')) setSelectedItemId('D04');
+    else if (!state.viewedEvidence.includes('clue_porter_slept')) {
+      setActiveInterviewId('I04');
+      setActivePanel('interviews');
+    } else if (state.askedQuestions.includes('q_thomas_02') && !state.exploredLocations.includes('loc_lantern_bar')) {
+      setActivePanel('map');
+    } else if (!state.viewedEvidence.includes('clue_thomas_left_bar')) {
+      setActiveInterviewId('I03');
+      setActivePanel('interviews');
+    } else if (state.solvedQuestions.includes('Q01') && !deductionConfirmed) {
+      document.getElementById('synthesis')?.scrollIntoView({ block: 'center' });
+    } else setActivePanel('terminal');
+  };
+
+  if (!caseFile.documents.length) return <div className="p-8 text-primary">Материалы готовятся к публикации. <Link href="/">Вернуться в архив</Link></div>;
+  if (!isLoaded) return <div className="p-8 font-mono text-primary">Загрузка материалов дела…</div>;
 
   return (
     <div className="min-h-screen bg-[#0e1015] text-[#e2e8f0] font-sans antialiased flex flex-col selection:bg-[#c5a059]/30 selection:text-white relative">
@@ -930,7 +613,7 @@ export default function CaseInvestigationLayout({
             </svg>
             <div className="hidden min-[420px]:flex flex-col">
               <span className="text-[13px] font-semibold uppercase tracking-[0.08em] text-zinc-100 leading-tight">
-                АРХИВ ГОРОДА Н.
+                АРХИВ БЕЛМОНДА
               </span>
               <span className="hidden sm:block text-[11px] text-zinc-400 font-normal leading-tight">
                 Отдел внутренних расследований
@@ -941,7 +624,7 @@ export default function CaseInvestigationLayout({
 
         {/* По центру: "Дело №001 / Комната 12" + Терминальный таймер расследования */}
         <div className="flex items-center gap-3">
-          <div className="hidden md:flex items-center text-xs tracking-wide">
+          <div className="hidden xl:flex items-center text-xs tracking-wide">
             <span className="text-zinc-500 font-medium">{caseFile?.number || 'Дело №001'}</span>
             <span className="text-zinc-600 mx-2.5">/</span>
             <span className="text-zinc-200 font-medium">{caseFile?.title || 'Комната 12'}</span>
@@ -987,7 +670,7 @@ export default function CaseInvestigationLayout({
         <div className="flex items-center gap-2 sm:gap-3">
           {/* Индикатор статуса доступа */}
           {playerEmail && (
-            <div className="hidden sm:flex items-center gap-1.5 border border-emerald-500/40 bg-emerald-950/30 px-2 py-1 rounded-xs text-[10px] font-mono text-emerald-400">
+            <div className="hidden xl:flex items-center gap-1.5 border border-emerald-500/40 bg-emerald-950/30 px-2 py-1 rounded-xs text-[10px] font-mono text-emerald-400">
               <ShieldCheck className="size-3 text-emerald-400" />
               <span className="truncate max-w-[130px]" title={playerEmail}>
                 {playerEmail}
@@ -1004,10 +687,16 @@ export default function CaseInvestigationLayout({
             <RotateCcw className="size-3.5" />
           </button>
 
-          <BackgroundMusic />
+          <button type="button" aria-label="Подсказка" className="p-1.5 text-[#c5a059] lg:hidden" onClick={() => setIsHintModalOpen(true)}>
+            <Lightbulb className="size-4" />
+          </button>
+          {process.env.NEXT_PUBLIC_CASE_MUSIC === 'true' && <BackgroundMusic />}
         </div>
       </header>
 
+      {engine.syncError && <p role="alert" className="bg-amber-950 p-2 text-center text-sm text-amber-100">
+        {userId ? 'Нет связи с архивом. Серверное сохранение недоступно.' : 'Браузер не сохраняет изменения. Не закрывайте вкладку.'}
+      </p>}
       {/* Нижняя панель инструментов для телефонов и планшетов (в шапке кнопки видны только на широком экране) */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-3 border-t border-[#1e232d] bg-[#0e1015]/95 backdrop-blur">
         {(
@@ -1032,7 +721,7 @@ export default function CaseInvestigationLayout({
       {/* ======================================================== */}
       {/* ОСНОВНОЙ КОНТЕНТ: СЕТКА ИЗ 3 ПАНЕЛЕЙ (GRID LAYOUT)        */}
       {/* ======================================================== */}
-      <main
+      <div
         className={`flex-1 p-3 pb-20 lg:pb-4 sm:p-4 sm:pb-20 grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)_280px] xl:grid-cols-[275px_minmax(0,1fr)_295px] gap-3.5 max-w-[1720px] mx-auto w-full transition-all duration-300 ${
           isTimerExpired ? 'filter blur-[2px] pointer-events-none select-none opacity-40' : ''
         }`}
@@ -1040,7 +729,7 @@ export default function CaseInvestigationLayout({
         {/* ====================================================== */}
         {/* ЛЕВАЯ ПАНЕЛЬ: "МАТЕРИАЛЫ ДЕЛА"                         */}
         {/* ====================================================== */}
-        <aside className="flex flex-col justify-between bg-[#101319] border border-[#1e232d] rounded-sm p-3.5 min-h-[720px]">
+        <aside className="flex flex-col justify-between bg-[#101319] border border-[#1e232d] rounded-sm p-3.5 min-w-0 lg:min-h-[720px]">
           <div className="space-y-3.5">
             {/* Заголовок панели */}
             <div className="flex items-center justify-between pb-1">
@@ -1368,7 +1057,7 @@ export default function CaseInvestigationLayout({
                         <button
                           key={mapItem.id}
                           type="button"
-                          onClick={() => setSelectedItemId(mapItem.id)}
+                          onClick={() => mapItem.id === 'MAP-01' ? setActivePanel('map') : setSelectedItemId(mapItem.id)}
                           className={`w-full flex items-center justify-between p-2 rounded-sm text-left transition-all ${
                             isSelected
                               ? 'bg-[#161a22] border border-[#c5a059]/40 text-white'
@@ -1390,9 +1079,9 @@ export default function CaseInvestigationLayout({
         {/* ====================================================== */}
         {/* ЦЕНТРАЛЬНАЯ ПАНЕЛЬ: ПРОСМОТРЩИК И КОНСОЛЬ РАЗБЛОКИРОВКИ */}
         {/* ====================================================== */}
-        <section className="flex flex-col gap-3 min-w-0">
+        <section className="flex flex-col gap-3 min-w-0 order-first lg:order-none">
           {/* Шапка дела */}
-          <div className="bg-[#101319] border border-[#1e232d] rounded-sm p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="bg-[#101319] border border-[#1e232d] rounded-sm p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
             <div className="min-w-0 flex-1">
               <div className="text-[11px] font-mono tracking-widest text-[#c5a059] uppercase font-semibold">
                 {caseFile?.number || 'ДЕЛО №001'}
@@ -1407,35 +1096,27 @@ export default function CaseInvestigationLayout({
             </div>
 
             {/* Блок "ТЕКУЩАЯ ЗАДАЧА" */}
-            <div className="md:max-w-xs flex flex-col items-start md:items-end text-left md:text-right shrink-0">
+            <div className="xl:max-w-[42%] flex flex-col items-start xl:items-end text-left xl:text-right shrink-0">
               <div className="flex items-center gap-1.5 text-[#c5a059] text-xs font-semibold uppercase tracking-wider">
                 <Crosshair className="size-3.5" />
                 <span>ТЕКУЩАЯ ЗАДАЧА</span>
               </div>
               <p className="text-[11px] text-zinc-300 mt-1 leading-snug">
-                {isDocUnlocked('P01')
-                  ? 'Изучите общий вид номера 12 и найдите, что может быть важным для дела.'
-                  : 'Ознакомьтесь с первичным рапортом (D01) и введите ключевые теги для доступа к фотографиям.'}
+                {objective}
               </p>
               <button
                 type="button"
-                onClick={() => {
-                  if (isDocUnlocked('P01')) {
-                    setSelectedItemId('P01');
-                  } else {
-                    setSelectedItemId('D01');
-                  }
-                }}
+                onClick={goToObjective}
                 className="mt-2.5 bg-[#c5a059] hover:bg-[#d4af66] text-[#0e1015] font-semibold text-xs tracking-wider uppercase px-4 py-2 rounded-sm transition-colors flex items-center gap-1.5 shadow-sm active:scale-98"
               >
-                <span>ПЕРЕЙТИ К МАТЕРИАЛАМ</span>
+                <span>ПЕРЕЙТИ</span>
                 <ArrowRight className="size-3.5" />
               </button>
             </div>
           </div>
 
           {/* ПАНЕЛЬ ДЕДУКЦИИ И СОПОСТАВЛЕНИЯ УЛИК ОВР (ТРИГГЕР ФИНАЛА) */}
-          <div className="bg-[#12151c] border border-[#1e232d] rounded-sm p-3.5 space-y-2.5">
+          <div id="synthesis" className="bg-[#12151c] border border-[#1e232d] rounded-sm p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="size-4 text-[#c5a059]" />
@@ -1462,7 +1143,7 @@ export default function CaseInvestigationLayout({
                     onChange={(e) => {
                       const next = [...deductionPicks];
                       next[slot] = e.target.value;
-                      setDeductionPicks(next);
+                      engine.setDeductionPicks(next);
                       setDeductionMessage(null);
                     }}
                     className="w-full bg-[#0b0d11] border border-[#1e232d] text-zinc-200 text-[11px] rounded-xs px-1.5 py-1 focus:outline-none focus:border-[#c5a059] disabled:opacity-70"
@@ -1483,11 +1164,11 @@ export default function CaseInvestigationLayout({
             </div>
 
             {/* Состояние готовности дедукции */}
-            {isAllThreeCluesFound && !isFinaleActive ? (
+            {deductionConfirmed && !isFinaleActive ? (
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[#1e232d] animate-in fade-in">
                 <span className="text-[11px] font-mono text-[#c5a059] flex items-center gap-1.5">
                   <Sparkles className="size-3.5 text-[#c5a059]" />
-                  <span>Связь подтверждена: эти три признака повторяются. Служебный архив открыт — задайте запрос в терминале.</span>
+                  <span>Три признака зафиксированы. Проверьте в терминале, встречались ли они в других делах.</span>
                 </span>
                 <button
                   type="button"
@@ -1568,7 +1249,7 @@ export default function CaseInvestigationLayout({
                   ) : (
                     <Lock className="size-4 text-red-400 shrink-0" />
                   )}
-                  <span className="truncate">{unlockFeedback.message}</span>
+                  <span className="break-words">{unlockFeedback.message}</span>
                 </div>
                 <button
                   type="button"
@@ -1582,24 +1263,24 @@ export default function CaseInvestigationLayout({
           </div>
 
           {/* ЦЕНТРАЛЬНЫЙ ПРОСМОТРЩИК УЛИК */}
-          <div className="bg-[#0b0d11] border border-[#1e232d] rounded-sm overflow-hidden flex flex-col">
+          <div id="case-viewer" className="scroll-mt-16 bg-[#0b0d11] border border-[#1e232d] rounded-sm overflow-hidden flex flex-col">
             {/* Заголовок вьювера */}
             <div className="px-3.5 py-2 border-b border-[#1e232d] bg-[#12151c] flex items-center justify-between text-xs font-mono text-zinc-300">
               <div className="flex items-center gap-2">
                 <span className="text-[#c5a059] font-bold">{currentItem.title}</span>
               </div>
-              <span className="text-zinc-500 uppercase text-[10px]">
+              <span className="text-zinc-500 uppercase text-[10px] shrink-0">
                 {currentItem.kind === 'photo' ? 'ФОТОСНИМОК' : currentItem.kind === 'call' ? 'БИЛЛИНГ' : currentItem.kind === 'map' ? 'КАРТА' : 'ДОКУМЕНТ'}
               </span>
             </div>
 
             {/* Область отображения: ФОТОГРАФИЯ, ДОКУМЕНТ или ЗВОНОК */}
             {currentItem.kind === 'photo' ? (
-              <div className="relative w-full aspect-[16/10] min-h-[380px] sm:min-h-[460px] bg-black select-none overflow-hidden">
+              <div className="relative w-full bg-black select-none overflow-hidden">
                 <img
                   src={currentItem.mediaUrl || currentItem.image_asset || currentItem.content || '/images/case-001/room_overview.jpg'}
                   alt={currentItem.title}
-                  className="w-full h-full object-cover brightness-95"
+                  className="block w-full h-auto brightness-95"
                 />
 
                 {/* Интерактивные точки-метки (если есть у фото) */}
@@ -1610,13 +1291,13 @@ export default function CaseInvestigationLayout({
                       type="button"
                       onClick={() => handleHotspotClick(hotspot)}
                       style={{ left: `${hotspot.x}%`, top: `${hotspot.y}%` }}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 group cursor-pointer flex items-center gap-1.5 z-20 focus:outline-none"
+                      className="absolute -translate-x-1/2 -translate-y-1/2 group cursor-pointer flex items-center justify-center size-10 z-20 rounded-full focus-visible:outline-amber-400"
                       title={`Осмотреть: ${hotspot.name}`}
                     >
-                      <span className="relative flex size-4 items-center justify-center rounded-full border border-white/60 bg-black/60 shadow-lg group-hover:scale-110 group-hover:border-[#c5a059] transition-transform">
+                      <span className="relative flex size-5 items-center justify-center rounded-full border border-white/80 bg-black/60 shadow-lg group-hover:scale-110 group-hover:border-[#c5a059] transition-transform">
                         <span className="size-1.5 rounded-full bg-white group-hover:bg-[#c5a059]" />
                       </span>
-                      <span className="bg-black/85 border border-[#1e232d] group-hover:border-[#c5a059]/80 text-zinc-200 group-hover:text-white text-[11px] px-2 py-0.5 rounded-sm shadow-md backdrop-blur-xs flex items-center gap-1 transition-all">
+                      <span className="absolute top-8 whitespace-nowrap bg-black/85 border border-[#1e232d] group-hover:border-[#c5a059]/80 text-zinc-200 group-hover:text-white text-[11px] px-2 py-0.5 rounded-sm shadow-md backdrop-blur-xs flex items-center gap-1 transition-all">
                         {hotspot.iconType === 'user' && (
                           <User className="size-3 text-zinc-400 group-hover:text-[#c5a059]" />
                         )}
@@ -1681,12 +1362,12 @@ export default function CaseInvestigationLayout({
               </div>
             ) : (
               /* Карта местности */
-              <div className="relative w-full aspect-[16/10] min-h-[380px] sm:min-h-[460px] bg-black select-none overflow-hidden">
-                <img
-                  src={currentItem.content || currentItem.mediaUrl || '/images/case-001/map_belmont_dark.jpg'}
+              <div className="relative w-full bg-black select-none overflow-hidden">
+                {previewMap ? <CityMap compact /> : <img
+                  src={inspectionImage}
                   alt=""
-                  className="w-full h-full object-cover"
-                />
+                  className="block w-full h-auto"
+                />}
               </div>
             )}
 
@@ -1696,15 +1377,16 @@ export default function CaseInvestigationLayout({
                 <button
                   type="button"
                   onClick={() => setIsInspectModalOpen(true)}
-                  className="flex items-center gap-1.5 text-zinc-300 hover:text-white px-2.5 py-1 rounded-sm hover:bg-[#181c24] transition-colors"
+                  className="flex items-center gap-1.5 text-zinc-300 hover:text-white sm:px-2.5 py-1 rounded-sm hover:bg-[#181c24] transition-colors"
                 >
                   <Search className="size-3.5 text-zinc-400" />
                   <span>Осмотреть</span>
                 </button>
                 <button
                   type="button"
+                  disabled={!inspectionImage || !comparison || previewMap}
                   onClick={() => setIsCompareModalOpen(true)}
-                  className="flex items-center gap-1.5 text-zinc-400 hover:text-white px-2.5 py-1 rounded-sm hover:bg-[#181c24] transition-colors"
+                  className="disabled:hidden flex items-center gap-1.5 text-zinc-400 hover:text-white sm:px-2.5 py-1 rounded-sm hover:bg-[#181c24] transition-colors"
                 >
                   <Columns className="size-3.5 text-zinc-500" />
                   <span>Сравнить</span>
@@ -1713,7 +1395,7 @@ export default function CaseInvestigationLayout({
 
               {/* Пагинация между открытыми фото */}
               {currentItem.kind === 'photo' && unlockedPhotos.length > 0 && (
-                <div className="flex items-center gap-2 text-zinc-500 font-mono text-xs">
+                <div className="flex items-center gap-1 text-zinc-500 font-mono text-xs">
                   <button
                     type="button"
                     disabled={currentPhotoIndex <= 0}
@@ -1748,7 +1430,7 @@ export default function CaseInvestigationLayout({
 
           {/* Нижний блок с инфо о текущем материале */}
           <div className="bg-[#101319] border border-[#1e232d] rounded-sm p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-3 min-w-0 max-w-full">
               {currentItem.mediaUrl || currentItem.image_asset || currentItem.content?.startsWith?.('/images') ? (
                 <img
                   src={currentItem.mediaUrl || currentItem.image_asset || currentItem.content}
@@ -1764,7 +1446,7 @@ export default function CaseInvestigationLayout({
                 <div className="text-xs font-semibold text-zinc-200 truncate">
                   {currentItem.kind === 'photo' ? 'Фото' : 'Материал'}: {currentItem.title}
                 </div>
-                <div className="text-[11px] text-zinc-400 mt-0.5 truncate">
+                <div className="text-[11px] text-zinc-400 mt-0.5 leading-relaxed">
                   {currentItem.note || currentItem.description || 'Сделано при первичном осмотре места происшествия.'}
                 </div>
                 <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
@@ -1774,9 +1456,9 @@ export default function CaseInvestigationLayout({
             </div>
 
             <div className="text-right sm:text-right shrink-0 font-mono text-[11px] text-zinc-400 space-y-0.5 border-t sm:border-t-0 border-[#1e232d] pt-2 sm:pt-0 w-full sm:w-auto">
-              <div>Источник: {currentItem.source || 'Д01 (рапорт патрульного)'}</div>
-              <div>Дата: {currentItem.date || '14.05.1998, 08:42'}</div>
-              <div>Автор: {currentItem.author || 'Оперуполномоченный Л. Коваль'}</div>
+              <div>{currentItem.source || 'ОВР // Белмонд'}</div>
+              <div>{currentItem.date || 'Дело 99-34'}</div>
+              {currentItem.author && <div>{currentItem.author}</div>}
             </div>
           </div>
         </section>
@@ -1784,7 +1466,7 @@ export default function CaseInvestigationLayout({
         {/* ====================================================== */}
         {/* ПРАВАЯ ПАНЕЛЬ: ПЕРСОНАЖИ, ДНЕВНИК И ЗАМЕТКИ            */}
         {/* ====================================================== */}
-        <aside className="flex flex-col justify-between bg-[#101319] border border-[#1e232d] rounded-sm p-3.5 min-h-[720px]">
+        <aside className="flex flex-col justify-between bg-[#101319] border border-[#1e232d] rounded-sm p-3.5 min-w-0 lg:min-h-[720px]">
           <div className="space-y-3.5">
             {/* Карточка активного профиля вверху */}
             <div className="bg-[#141820] border border-[#1e232d] p-3 rounded-sm flex items-start gap-3">
@@ -1830,7 +1512,7 @@ export default function CaseInvestigationLayout({
                 : 'Личность не установлена. Изучите материалы дела, чтобы узнать, кто это.'}
             </p>
 
-            {/* Вкладки: "Люди", "Орлов", "Дневник" */}
+            {/* Вкладки: "Люди", "Келлер", "Дневник" */}
             <div className="flex border-b border-[#1e232d] text-xs">
               <button
                 type="button"
@@ -1846,15 +1528,15 @@ export default function CaseInvestigationLayout({
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab('orlov')}
+                onClick={() => setActiveTab('keller')}
                 className={`flex items-center gap-1.5 pb-2 px-2 transition-colors ${
-                  activeTab === 'orlov'
+                  activeTab === 'keller'
                     ? 'border-b-2 border-[#c5a059] text-[#c5a059] font-medium'
                     : 'text-zinc-500 hover:text-zinc-300'
                 }`}
               >
                 <Shield className="size-3.5" />
-                <span>ОРЛОВ</span>
+                <span>КЕЛЛЕР</span>
               </button>
               <button
                 type="button"
@@ -1930,17 +1612,17 @@ export default function CaseInvestigationLayout({
               </div>
             )}
 
-            {/* Вкладка Орлова */}
-            {activeTab === 'orlov' && (
+            {/* Вкладка Келлера */}
+            {activeTab === 'keller' && (
               <div className="p-3 bg-[#141820] border border-[#1e232d] rounded-sm text-xs space-y-2 text-zinc-300">
                 <div className="font-semibold text-white uppercase text-[11px] text-[#c5a059]">
-                  ЛИЧНОЕ ДЕЛО: МАКСИМ ОРЛОВ
+                  ЛИЧНОЕ ДЕЛО: ДЖЕЙМС КЕЛЛЕР
                 </div>
                 <p className="text-[11px] text-zinc-400 leading-relaxed">
-                  Старший следователь Отдела внутренних расследований. 11 лет службы. Специализация: закрытые дела, аномалии и преступления с сокрытием улик.
+                  {detective.role}, {detective.age}. {detective.bio}
                 </p>
                 <div className="font-mono text-[10px] text-zinc-500 border-t border-[#1e232d] pt-2">
-                  Статус дела: В РАЗРАБОТКЕ
+                  ОВР // БЕЛМОНД · 12.10.1999
                 </div>
               </div>
             )}
@@ -1960,13 +1642,7 @@ export default function CaseInvestigationLayout({
                       </div>
                     ))
                   ) : (
-                    <>
-                      <div>• 21:40 — Звонок Клары подруге Мэгги</div>
-                      <div>• 22:15 — Возвращение в гостиницу Pinecrest</div>
-                      <div>• 01:00 — Расчетное время смерти (акт вскрытия)</div>
-                      <div>• 03:00 — Остановка механизма наручных часов</div>
-                      <div>• 08:35 — Прибытие патрульного наряда (D01)</div>
-                    </>
+                    <p>Подтверждённых событий пока нет.</p>
                   )}
                 </div>
               </div>
@@ -1983,6 +1659,7 @@ export default function CaseInvestigationLayout({
               <Edit3 className="size-3.5 text-zinc-500 hover:text-zinc-300 cursor-pointer" />
             </div>
             <textarea
+              maxLength={12000}
               value={notesText}
               onChange={handleNotesChange}
               placeholder="Здесь можно делать заметки, фиксировать версии и вопросы..."
@@ -1990,12 +1667,12 @@ export default function CaseInvestigationLayout({
             />
           </div>
         </aside>
-      </main>
+      </div>
 
       {/* ======================================================== */}
       {/* КНОПКА "ПОДСКАЗКА" С ЛАМПОЧКОЙ В ПРАВОМ НИЖНЕМ УГЛУ       */}
       {/* ======================================================== */}
-      <div className="fixed bottom-4 right-5 z-40">
+      <div className="hidden lg:block fixed bottom-4 right-5 z-40">
         <button
           type="button"
           onClick={() => setIsHintModalOpen(true)}
@@ -2061,11 +1738,9 @@ export default function CaseInvestigationLayout({
             </button>
           </div>
           <div className="flex-1 flex items-center justify-center overflow-auto p-4">
-            <img
-              src={currentItem.mediaUrl || currentItem.image_asset || currentItem.content || '/images/case-001/room_overview.jpg'}
-              alt={currentItem.title}
-              className="max-h-[85vh] max-w-full object-contain border border-[#1e232d] shadow-2xl"
-            />
+            {previewMap ? <div className="w-full max-w-5xl"><CityMap /></div>
+              : inspectionImage ? <img src={inspectionImage} alt={currentItem.title} className="max-h-[85vh] max-w-full object-contain" />
+              : <article className="max-w-2xl self-start whitespace-pre-wrap font-mono leading-relaxed text-zinc-200">{currentItem.content}</article>}
           </div>
         </div>
       )}
@@ -2091,14 +1766,11 @@ export default function CaseInvestigationLayout({
             </div>
             <div className="space-y-2 text-xs text-zinc-300 leading-relaxed">
               <p>
-                <strong>1. Изучите Рапорт патрульного (D01):</strong> В тексте отчета упоминаются ключевые слова (например, фамилии, место происшествия). Вводите их в Консоль Разблокировки!
+                {objective}
               </p>
-              <p>
-                <strong>2. Интерактивные точки на фото:</strong> Клик по зеркалу или тумбочке автоматически откроет соответствующие макро-снимки (P02 и P03).
-              </p>
-              <p>
-                <strong>3. Ключевые теги для поиска:</strong> Попробуйте ввести: <code>орлов</code>, <code>зеркало</code>, <code>часы</code>, <code>пайнкрест</code>, <code>01:00</code>.
-              </p>
+              <p>В консоли ищите по фамилии, названию места или предмету из рапорта. Попробуйте «Pinecrest».</p>
+              <p>В допросе можно предъявить документ. Проверьте, появились ли после этого новые вопросы.</p>
+              <p>Карта пополняется по мере расследования. Осмотр локации добавляет найденные материалы в дело.</p>
             </div>
             <div className="pt-2 flex justify-end">
               <button
@@ -2114,11 +1786,11 @@ export default function CaseInvestigationLayout({
       )}
 
       {/* 4. Модальное окно "Сравнить" */}
-      {isCompareModalOpen && (
+      {isCompareModalOpen && comparison && inspectionImage && (
         <div className="fixed inset-0 bg-black/90 z-50 flex flex-col p-4 backdrop-blur-md">
           <div className="flex items-center justify-between pb-3 border-b border-[#1e232d]">
             <div className="text-sm font-mono text-[#c5a059]">
-              СРАВНЕНИЕ МАТЕРИАЛОВ: МАКРОСЪЕМКА И ОБЩИЙ ПЛАН
+              СРАВНЕНИЕ МАТЕРИАЛОВ
             </div>
             <button
               type="button"
@@ -2128,24 +1800,14 @@ export default function CaseInvestigationLayout({
               <X className="size-5" />
             </button>
           </div>
-          <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 p-4 items-center justify-center">
+          <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-4 p-4 items-center justify-center">
             <div className="space-y-2 text-center">
-              <div className="text-xs font-mono text-zinc-400">P01 — ОБЩИЙ ВИД НОМЕРА 12</div>
-              <img
-                src="/images/case-001/room_overview.jpg"
-                alt="P01"
-                className="max-h-[70vh] mx-auto border border-[#1e232d] object-cover"
-              />
+              <div className="text-xs font-mono text-zinc-400">{comparison.title}</div>
+              <img src={comparison.mediaUrl || comparison.content} alt={comparison.title} className="max-h-[70vh] mx-auto" />
             </div>
             <div className="space-y-2 text-center">
-              <div className="text-xs font-mono text-zinc-400">
-                {currentItem.id !== 'P01' ? currentItem.title : 'Макро-фото: Зеркало'}
-              </div>
-              <img
-                src={currentItem.id !== 'P01' ? (currentItem.mediaUrl || currentItem.image_asset || currentItem.content || '/images/case-001/macro_mirror.jpg') : '/images/case-001/macro_mirror.jpg'}
-                alt=""
-                className="max-h-[70vh] mx-auto border border-[#1e232d] object-cover"
-              />
+              <div className="text-xs font-mono text-zinc-400">{currentItem.title}</div>
+              <img src={inspectionImage} alt={currentItem.title} className="max-h-[70vh] mx-auto" />
             </div>
           </div>
         </div>
@@ -2157,10 +1819,9 @@ export default function CaseInvestigationLayout({
         const interviews = engine.availableInterviews;
         const activeInterview =
           interviews.find((i) => i.id === activeInterviewId) ?? interviews[0] ?? null;
-        const mapLocations =
-          engine.availableLocations.length > 0 ? engine.availableLocations : (engineCaseFile.locations ?? []);
-        const openDocuments = (engineCaseFile.documents ?? []).filter((d) => isDocUnlocked(d.id));
-        const titles = { interviews: 'ДОПРОСЫ', map: 'КАРТА БЕЛМОНТА', terminal: 'СЛУЖЕБНЫЙ ТЕРМИНАЛ' } as const;
+        const mapLocations = engine.availableLocations;
+        const openDocuments = (caseFile.documents ?? []).filter((d) => isDocUnlocked(d.id));
+        const titles = { interviews: 'ДОПРОСЫ', map: 'КАРТА БЕЛМОНДА', terminal: 'СЛУЖЕБНЫЙ ТЕРМИНАЛ' } as const;
 
         return (
           <div
@@ -2168,7 +1829,7 @@ export default function CaseInvestigationLayout({
             onClick={() => setActivePanel(null)}
           >
             <div
-              className="w-full max-w-4xl max-h-[88vh] overflow-y-auto bg-[#101319] border border-[#1e232d] rounded-sm"
+              className="w-full min-w-0 max-w-4xl max-h-[88vh] overflow-y-auto bg-[#101319] border border-[#1e232d] rounded-sm"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="sticky top-0 z-10 flex items-center justify-between bg-[#101319] border-b border-[#1e232d] px-4 py-2.5">
@@ -2244,10 +1905,10 @@ export default function CaseInvestigationLayout({
                   />
                 )}
 
-                {activePanel === 'terminal' && archiveMatchFound && !isFinaleActive && (
+                {activePanel === 'terminal' && canFinish && !isFinaleActive && (
                   <div className="mb-4 border border-[#c5a059]/60 bg-[#c5a059]/10 p-3 flex flex-col sm:flex-row items-center justify-between gap-3">
                     <span className="text-[11px] font-mono text-[#c5a059]">
-                      {engineCaseFile.uiTexts?.UI_ARCHIVE_CONNECTION_FOUND ??
+                      {caseFile.uiTexts?.UI_ARCHIVE_CONNECTION_FOUND ??
                         'Найдены два закрытых дела с теми же признаками. Откройте карточки A-118 и C-204 среди материалов.'}
                     </span>
                     <button
@@ -2264,21 +1925,12 @@ export default function CaseInvestigationLayout({
                 )}
                 {activePanel === 'terminal' && (
                   <InvestigativeTerminal
-                    caseId={engineCaseFile.id}
+                    caseId={caseFile.id}
                     terminalConfig={
-                      engineCaseFile.terminal
+                      caseFile.terminal
                         ? {
-                            ...engineCaseFile.terminal,
-                            questions: (engineCaseFile.terminal.questions ?? []).filter((q) =>
-                              q.unlockCondition
-                                ? isConditionMet(q.unlockCondition, {
-                                    ...engine.state,
-                                    viewedEvidence: Array.from(
-                                      new Set([...(engine.state.viewedEvidence ?? []), ...unlockedDocIds])
-                                    ),
-                                  } as any)
-                                : true
-                            ),
+                            ...caseFile.terminal,
+                            questions: engine.availableQuestions,
                           }
                         : undefined
                     }
@@ -2297,7 +1949,7 @@ export default function CaseInvestigationLayout({
 
       {isTimerExpired && !isFinaleActive && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 sm:p-6 backdrop-blur-md animate-in fade-in duration-300">
-          <div className="relative flex max-h-[92vh] w-full max-w-lg flex-col border-2 border-red-600/80 bg-[#0e1015] shadow-[0_0_60px_rgba(220,38,38,0.35)] p-6 sm:p-8 text-center space-y-5 rounded-xs">
+          <div className="relative flex max-h-[92vh] overflow-y-auto w-full max-w-lg flex-col border-2 border-red-600/80 bg-[#0e1015] shadow-[0_0_60px_rgba(220,38,38,0.35)] p-6 sm:p-8 text-center space-y-5 rounded-xs">
             <div className="size-16 rounded-full border-2 border-red-500/50 bg-red-950/40 mx-auto flex items-center justify-center animate-pulse">
               <AlertTriangle className="size-8 text-red-500" />
             </div>
@@ -2324,7 +1976,7 @@ export default function CaseInvestigationLayout({
                 className="flex items-center justify-center gap-2 border border-[#c5a059] bg-[#c5a059] px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-[#0e1015] hover:bg-[#d4af66] transition-colors rounded-xs shadow-md active:scale-98"
               >
                 <RotateCcw className="size-4" />
-                <span>ПРОДЛИТЬ СЕССИЮ / ПЕРЕЗАПУСК</span>
+                <span>ПРОДЛИТЬ НА 20 МИНУТ</span>
               </button>
               <Link
                 href="/"
@@ -2340,7 +1992,7 @@ export default function CaseInvestigationLayout({
 
       {/* 7. ФИНАЛЬНАЯ КАТ-СЦЕНА / РЕТРО-ТЕРМИНАЛ (TEXT-05) */}
       {isFinaleActive && (
-        <div className="fixed inset-0 z-[100] bg-black text-[#c5a059] flex flex-col items-center justify-center p-6 sm:p-12 select-none overflow-hidden animate-in fade-in duration-1000">
+        <div className="fixed inset-0 z-[100] bg-black text-[#c5a059] flex flex-col items-center justify-center p-6 sm:p-12 select-none overflow-y-auto animate-in fade-in duration-1000">
           {/* Ретро-сканлайны и сетка монитора */}
           <div
             className="absolute inset-0 pointer-events-none opacity-20"
@@ -2352,7 +2004,7 @@ export default function CaseInvestigationLayout({
           <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(0,0,0,0.85)_100%)]" />
 
           {/* Контейнер ретро-монитора */}
-          <div className="relative z-10 max-w-2xl w-full flex flex-col items-center text-center space-y-8 font-mono">
+          <div className="relative z-10 max-w-2xl w-full my-auto flex flex-col items-center text-center space-y-8 font-mono">
             {/* Гриф секретности вверху */}
             <div className="border border-[#c5a059]/40 bg-[#c5a059]/10 px-4 py-1 text-[11px] uppercase tracking-[0.2em] font-semibold text-[#c5a059] animate-pulse">
               [ СИСТЕМА ОВР // ДЕЛО № 99-34 // ВЕРОЯТНАЯ СЕРИЯ ]
@@ -2379,7 +2031,7 @@ export default function CaseInvestigationLayout({
               </button>
             )}
 
-            {/* Кнопка "ЗАНОВО / ГЛАВНОЕ МЕНЮ" (появляется после завершения печати) */}
+            {/* Кнопка "ГЛАВНОЕ МЕНЮ" (появляется после завершения печати) */}
             {isFinaleTypingDone && (
               <div className="pt-6 border-t border-[#c5a059]/30 w-full flex flex-col sm:flex-row items-center justify-center gap-4 animate-in fade-in duration-500">
                 <button
@@ -2387,7 +2039,7 @@ export default function CaseInvestigationLayout({
                   onClick={handleReturnToMainMenu}
                   className="w-full sm:w-auto px-8 py-3.5 border-2 border-[#c5a059] bg-[#c5a059] text-black font-bold font-mono text-xs sm:text-sm uppercase tracking-[0.15em] hover:bg-[#d4af66] hover:shadow-[0_0_25px_rgba(197,160,89,0.5)] transition-all active:scale-98"
                 >
-                  ЗАНОВО / ГЛАВНОЕ МЕНЮ
+                  ГЛАВНОЕ МЕНЮ
                 </button>
                 <button
                   type="button"

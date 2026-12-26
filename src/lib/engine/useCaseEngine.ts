@@ -14,191 +14,115 @@ import type {
 import type { InvestigationState, CaseEngineResult } from './types';
 import { evaluateCaseState, calculateProgress, isConditionMet } from './evaluator';
 
-export type UseCaseEngineOptions = {
-  caseFile: CaseFile;
-  isGuest?: boolean;
-};
+import { EMPTY_STATE, packProgress, readLocalState, unpackProgress } from './progress';
 
-const DEFAULT_STATE: InvestigationState = {
-  viewedEvidence: [],
-  solvedQuestions: [],
-  completedDeductions: [],
-  falsifiedDeductions: [],
-  exploredLocations: [],
-  discoveredHotspots: [],
-  askedQuestions: [],
-  presentedClues: [],
-  notes: [],
-};
-
-export function useCaseEngine({ caseFile, isGuest = false }: UseCaseEngineOptions) {
+export function useCaseEngine({ caseFile, userId }: { caseFile: CaseFile; userId?: number }) {
   const caseId = caseFile.id;
-  const storageKey = `arg_case_state_${caseId}`;
-
-  const [state, setState] = useState<InvestigationState>(DEFAULT_STATE);
+  const isGuest = userId == null;
+  const scope = isGuest ? caseId : `${caseId}_user_${userId}`;
+  const storageKey = `arg_case_state_${scope}`;
+  const pendingKey = storageKey + '_pending';
+  const [state, setState] = useState(EMPTY_STATE);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [syncError, setSyncError] = useState(false);
   const [newlyUnlockedTitle, setNewlyUnlockedTitle] = useState<string | null>(null);
-
   const prevAvailableIdsRef = useRef<Set<string>>(new Set());
+  const lastSaved = useRef<InvestigationState | null>(null);
+  const queue = useRef(Promise.resolve());
+  const resetting = useRef(false);
+  const loadedFromServer = useRef(false);
 
-  // 1. Загрузка состояния при монтировании (localStorage для всех + /api/progress для авторизованных)
   useEffect(() => {
     let active = true;
-
-    async function loadInitialState() {
-      let localState: Partial<InvestigationState> = {};
-
-      // Чтение из localStorage
-      try {
-        const raw = localStorage.getItem(storageKey);
-        if (raw) {
-          localState = JSON.parse(raw);
-        } else {
-          // Чтение из легаси-ключей при первом открытии
-          const legacySolved = localStorage.getItem(`arg_terminal_solved_${caseId}`);
-          const legacyNotes = localStorage.getItem(`arg_player_notes_${caseId}`);
-          if (legacySolved) {
-            localState.solvedQuestions = JSON.parse(legacySolved);
-          }
-          if (legacyNotes) {
-            localState.notes = JSON.parse(legacyNotes);
-          }
-        }
-      } catch {
-        // Игнорируем ошибки парсинга
-      }
-
-      let mergedState: InvestigationState = {
-        viewedEvidence: localState.viewedEvidence ?? [],
-        solvedQuestions: localState.solvedQuestions ?? [],
-        completedDeductions: localState.completedDeductions ?? [],
-        falsifiedDeductions: localState.falsifiedDeductions ?? [],
-        exploredLocations: localState.exploredLocations ?? [],
-        discoveredHotspots: localState.discoveredHotspots ?? [],
-        askedQuestions: localState.askedQuestions ?? [],
-        presentedClues: localState.presentedClues ?? [],
-        notes: localState.notes ?? [],
-      };
-
-      // Если авторизован, подтягиваем данные с сервера
+    async function load() {
+      let next = readLocalState(storageKey, isGuest ? caseId : undefined);
+      let retry = false;
       if (!isGuest) {
         try {
-          const res = await fetch(`/api/progress?caseId=${encodeURIComponent(caseId)}`);
-          if (res.ok) {
-            const serverData = await res.json();
-            if (!serverData.isGuest) {
-              const serverViewed = Array.isArray(serverData.viewedEvidence) ? serverData.viewedEvidence : [];
-              const serverSolved = Array.isArray(serverData.solvedQuestions) ? serverData.solvedQuestions : [];
-              const serverNotes = Array.isArray(serverData.notes) ? serverData.notes : [];
-
-              const unpackedViewed: string[] = [];
-              const unpackedLocations: string[] = [];
-              const unpackedHotspots: string[] = [];
-              for (const item of serverViewed) {
-                if (typeof item === 'string') {
-                  if (item.startsWith('loc:')) {
-                    unpackedLocations.push(item.replace(/^loc:/, ''));
-                  } else if (item.startsWith('hs:')) {
-                    unpackedHotspots.push(item.replace(/^hs:/, ''));
-                  } else {
-                    unpackedViewed.push(item);
-                  }
-                }
-              }
-
-              const unpackedSolved: string[] = [];
-              const unpackedDeductions: string[] = [];
-              const unpackedAsked: string[] = [];
-              const unpackedPresented: string[] = [];
-              for (const item of serverSolved) {
-                if (typeof item === 'string') {
-                  if (item.startsWith('ded:')) {
-                    unpackedDeductions.push(item.replace(/^ded:/, ''));
-                  } else if (item.startsWith('qst:')) {
-                    unpackedAsked.push(item.replace(/^qst:/, ''));
-                  } else if (item.startsWith('prs:')) {
-                    unpackedPresented.push(item.replace(/^prs:/, ''));
-                  } else {
-                    unpackedSolved.push(item);
-                  }
-                }
-              }
-
-              // Объединяем локальные и серверные данные
-              mergedState = {
-                viewedEvidence: Array.from(new Set([...mergedState.viewedEvidence, ...unpackedViewed])),
-                solvedQuestions: Array.from(new Set([...mergedState.solvedQuestions, ...unpackedSolved])),
-                completedDeductions: Array.from(new Set([...mergedState.completedDeductions, ...unpackedDeductions])),
-                exploredLocations: Array.from(new Set([...mergedState.exploredLocations, ...unpackedLocations])),
-                discoveredHotspots: Array.from(new Set([...mergedState.discoveredHotspots, ...unpackedHotspots])),
-                askedQuestions: Array.from(new Set([...mergedState.askedQuestions, ...unpackedAsked])),
-                presentedClues: Array.from(new Set([...mergedState.presentedClues, ...unpackedPresented])),
-                notes: serverNotes.length > 0 ? serverNotes : mergedState.notes,
-              };
-            }
-          }
-        } catch (err) {
-          console.warn('[useCaseEngine] Failed to fetch server progress:', err);
+          const res = await fetch('/api/progress?caseId=' + encodeURIComponent(caseId), { cache: 'no-store' });
+          if (!res.ok) throw new Error('Progress unavailable');
+          const data = await res.json();
+          if (!active) return;
+          if (data.isGuest || data.userId !== userId) throw new Error('Session changed');
+          loadedFromServer.current = true;
+          try { retry = localStorage.getItem(pendingKey) === '1'; } catch {}
+          if (!retry) next = unpackProgress(data);
+        } catch {
+          if (active) setSyncError(true);
         }
       }
-
-      if (active) {
-        setState(mergedState);
-        setIsLoaded(true);
-      }
+      if (!active) return;
+      lastSaved.current = retry ? null : next;
+      setState(next);
+      setIsLoaded(true);
     }
+    load();
+    return () => { active = false; };
+  }, [caseId, isGuest, storageKey, pendingKey, userId]);
 
-    loadInitialState();
+  // Serialise writes so an older response cannot undo a later discovery or reset.
+  const send = useCallback(async (next: InvestigationState, reset = false) => {
+    const res = await fetch('/api/progress', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId, caseId, reset, progress: calculateProgress(caseFile, next), ...packProgress(next),
+      }),
+      keepalive: true,
+    });
+    if (!res.ok) throw new Error('Progress was not saved');
+  }, [caseFile, caseId, userId]);
 
-    return () => {
-      active = false;
-    };
-  }, [caseId, isGuest, storageKey]);
+  useEffect(() => {
+    if (!isLoaded || resetting.current || state === lastSaved.current) return;
+    lastSaved.current = state;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(state));
+      if (!isGuest && loadedFromServer.current) localStorage.setItem(pendingKey, '1');
+    } catch {
+      if (isGuest) setSyncError(true);
+    }
+    if (isGuest || !loadedFromServer.current) return;
+    queue.current = queue.current.then(async () => {
+      if (state !== lastSaved.current || resetting.current) return;
+      await send(state);
+      if (state === lastSaved.current) {
+        try { localStorage.removeItem(pendingKey); } catch {}
+        setSyncError(false);
+      }
+    }).catch(() => setSyncError(true));
+  }, [state, isLoaded, storageKey, pendingKey, isGuest, send]);
 
-  // 2. Функция сохранения состояния
-  const persistState = useCallback(
-    (nextState: InvestigationState) => {
-      // Сохраняем в localStorage мгновенно
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(nextState));
-        localStorage.setItem(`arg_terminal_solved_${caseId}`, JSON.stringify(nextState.solvedQuestions));
-        if (nextState.notes) {
-          localStorage.setItem(`arg_player_notes_${caseId}`, JSON.stringify(nextState.notes));
+  const resetProgress = async () => {
+    if (resetting.current) return false;
+    resetting.current = true;
+    try {
+      await queue.current;
+      if (!isGuest) await send(EMPTY_STATE, true);
+      localStorage.removeItem(storageKey);
+      localStorage.removeItem(pendingKey);
+      localStorage.removeItem('arg_timer_end_' + scope);
+      if (isGuest) {
+        for (const name of ['terminal_solved', 'player_notes', 'deduction_picks', 'unlocked_docs',
+          'completed_deductions', 'finale_active', 'case_notes']) {
+          localStorage.removeItem(`arg_${name}_${caseId}`);
         }
-      } catch {
-        // Игнорируем ошибки квоты
+        for (const key of ['arg_case_001_status', 'arg_case_status_001', 'arg_case_state_001_completed']) {
+          localStorage.removeItem(key);
+        }
       }
+      return true;
+    } catch {
+      resetting.current = false;
+      setSyncError(true);
+      return false;
+    }
+  };
 
-      // Если авторизован, отправляем на сервер
-      if (!isGuest) {
-        const progress = calculateProgress(caseFile, nextState);
-        const packedSolved = [
-          ...nextState.solvedQuestions,
-          ...nextState.completedDeductions.map((d) => `ded:${d}`),
-          ...nextState.askedQuestions.map((q) => `qst:${q}`),
-          ...nextState.presentedClues.map((c) => `prs:${c}`),
-        ];
-        const packedViewed = [
-          ...nextState.viewedEvidence,
-          ...nextState.exploredLocations.map((l) => `loc:${l}`),
-          ...nextState.discoveredHotspots.map((h) => `hs:${h}`),
-        ];
-
-        fetch('/api/progress', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            caseId,
-            progress,
-            solvedQuestions: packedSolved,
-            viewedEvidence: packedViewed,
-            notes: nextState.notes ?? [],
-          }),
-        }).catch((err) => console.warn('[useCaseEngine] Failed to sync progress:', err));
-      }
-    },
-    [caseFile, caseId, isGuest, storageKey]
-  );
+  const unlockDocuments = (ids: string[]) => setState(prev => ({
+    ...prev, unlockedDocuments: Array.from(new Set([...(prev.unlockedDocuments ?? []), ...ids])),
+  }));
+  const setDeductionPicks = (deductionPicks: string[]) => setState(prev => ({ ...prev, deductionPicks }));
 
   // 3. Вычисление доступных материалов через чистый evaluator
   const engineResult: CaseEngineResult = useMemo(() => {
@@ -243,11 +167,10 @@ export function useCaseEngine({ caseFile, isGuest = false }: UseCaseEngineOption
           ...prev,
           viewedEvidence: [...(prev.viewedEvidence ?? []), evidenceId],
         };
-        persistState(nextState);
         return nextState;
       });
     },
-    [persistState]
+    []
   );
 
   // Решение гипотезы в терминале
@@ -261,11 +184,10 @@ export function useCaseEngine({ caseFile, isGuest = false }: UseCaseEngineOption
           ...prev,
           solvedQuestions: [...(prev.solvedQuestions ?? []), questionId],
         };
-        persistState(nextState);
         return nextState;
       });
     },
-    [persistState]
+    []
   );
 
   // Обнаружение активной зоны на фотографии (Hotspot)
@@ -291,11 +213,10 @@ export function useCaseEngine({ caseFile, isGuest = false }: UseCaseEngineOption
           discoveredHotspots: nextHotspots,
           viewedEvidence: nextViewed,
         };
-        persistState(nextState);
         return nextState;
       });
     },
-    [caseFile.documents, persistState]
+    [caseFile.documents]
   );
 
   // Задать вопрос на допросе
@@ -319,11 +240,10 @@ export function useCaseEngine({ caseFile, isGuest = false }: UseCaseEngineOption
           askedQuestions: [...(prev.askedQuestions ?? []), questionId],
           viewedEvidence: nextViewed,
         };
-        persistState(nextState);
         return nextState;
       });
     },
-    [caseFile.interviews, persistState]
+    [caseFile.interviews]
   );
 
   // Предъявить улику свидетелю на допросе
@@ -363,7 +283,6 @@ export function useCaseEngine({ caseFile, isGuest = false }: UseCaseEngineOption
           presentedClues: nextPresented,
           viewedEvidence: nextViewed,
         };
-        persistState(nextState);
         return nextState;
       });
 
@@ -374,7 +293,7 @@ export function useCaseEngine({ caseFile, isGuest = false }: UseCaseEngineOption
         unlocksEvidenceId,
       };
     },
-    [caseFile.interviews, persistState]
+    [caseFile.interviews]
   );
 
   // Сопоставление двух улик (Дедукция)
@@ -424,7 +343,6 @@ export function useCaseEngine({ caseFile, isGuest = false }: UseCaseEngineOption
           ),
           viewedEvidence: nextViewed,
         };
-        persistState(nextState);
         return nextState;
       });
 
@@ -436,7 +354,7 @@ export function useCaseEngine({ caseFile, isGuest = false }: UseCaseEngineOption
         deduction: match,
       };
     },
-    [caseFile.deductions, caseFile.deductionRebuttals, persistState]
+    [caseFile.deductions, caseFile.deductionRebuttals]
   );
 
   // Исследование локации
@@ -462,11 +380,10 @@ export function useCaseEngine({ caseFile, isGuest = false }: UseCaseEngineOption
           exploredLocations: [...(prev.exploredLocations ?? []), locationId],
           viewedEvidence: nextViewed,
         };
-        persistState(nextState);
         return nextState;
       });
     },
-    [caseFile.locations, persistState]
+    [caseFile.locations]
   );
 
   // Синхронизация заметок
@@ -477,11 +394,10 @@ export function useCaseEngine({ caseFile, isGuest = false }: UseCaseEngineOption
           ...prev,
           notes,
         };
-        persistState(nextState);
         return nextState;
       });
     },
-    [persistState]
+    []
   );
 
   // 6. Отфильтрованные списки сущностей
@@ -498,11 +414,8 @@ export function useCaseEngine({ caseFile, isGuest = false }: UseCaseEngineOption
 
   const availableLocations = useMemo<Location[]>(() => {
     if (!caseFile.locations) return [];
-    return caseFile.locations.map((loc) => ({
-      ...loc,
-      explored: loc.explored || engineResult.availableLocationIds.has(loc.id) || (state.exploredLocations ?? []).includes(loc.id),
-    }));
-  }, [caseFile.locations, engineResult.availableLocationIds, state.exploredLocations]);
+    return caseFile.locations.filter(loc => engineResult.availableLocationIds.has(loc.id));
+  }, [caseFile.locations, engineResult.availableLocationIds]);
 
   const availableQuestions = useMemo<HypothesisQuestion[]>(() => {
     if (!caseFile.terminal?.questions) return [];
@@ -560,6 +473,12 @@ export function useCaseEngine({ caseFile, isGuest = false }: UseCaseEngineOption
 
   return {
     state: currentState,
+    scope,
+    syncError,
+    flushProgress: () => queue.current,
+    resetProgress,
+    unlockDocuments,
+    setDeductionPicks,
     isLoaded,
     engineResult,
     progressPercentage: engineResult.progressPercentage,

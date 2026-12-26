@@ -16,19 +16,19 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   if (!item) {
     return {
-      title: 'Дело не найдено — Архив города Н.',
+      title: 'Дело не найдено — Архив Белмонда',
       robots: { index: false },
     };
   }
 
   if (item.status === 'locked') {
     return {
-      title: `Доступ ограничен: ${item.number} — Архив города Н.`,
+      title: `Доступ ограничен: ${item.number} — Архив Белмонда`,
       robots: { index: false },
     };
   }
 
-  const title = `${item.number}: ${item.title} — Архив города Н.`;
+  const title = `${item.number}: ${item.title} — Архив Белмонда`;
   return {
     title,
     description: item.summary,
@@ -55,7 +55,7 @@ export default async function CasePage({ params }: Props) {
 
   // In dev environment: grant full access to inspect materials without barriers
   if (isDevMode) {
-    return <CasePageClient item={{ ...item, status: 'open' }} isGuest={!user} playerEmail={user?.email} />;
+    return <CasePageClient item={{ ...item, status: 'open' }} isGuest={!user} playerEmail={user?.email} userId={user?.id} />;
   }
 
   // If case is locked or user has no clearance: show archival restricted access screen / teaser
@@ -63,5 +63,5 @@ export default async function CasePage({ params }: Props) {
     return <CaseLockedView item={item} isGuest={!user} priceRub={getCasePriceRub(caseId)} />;
   }
 
-  return <CasePageClient item={{ ...item, status: item.status === 'locked' ? 'open' : item.status }} isGuest={!user} playerEmail={user?.email} />;
+  return <CasePageClient item={{ ...item, status: item.status === 'locked' ? 'open' : item.status }} isGuest={!user} playerEmail={user?.email} userId={user?.id} />;
 }

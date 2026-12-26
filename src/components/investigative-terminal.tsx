@@ -79,13 +79,16 @@ export function InvestigativeTerminal({
     const input = (answers[q.id] ?? '').trim().toLowerCase();
     if (!input) return;
 
-    const isMatch = q.acceptedKeywords.some((kw) => input.includes(kw.toLowerCase()));
+    const normalized = input.replace(/[.!?]+$/, '').trim().replace(/\s+/g, ' ');
+    const isMatch = q.acceptedKeywords.some(kw => q.id === 'Q01'
+      ? normalized === kw.toLowerCase()
+      : normalized.split(/\s+/).some(word => word.startsWith(kw.toLowerCase())));
 
     if (isMatch) {
       const updated = Array.from(new Set([...solvedIds, q.id]));
       setSolvedIds(updated);
       try {
-        localStorage.setItem(storageKey, JSON.stringify(updated));
+        if (!solvedQuestionIds) localStorage.setItem(storageKey, JSON.stringify(updated));
       } catch {
         // Ignore
       }
@@ -218,7 +221,7 @@ export function InvestigativeTerminal({
     executeSearch(searchQuery);
   };
 
-  const solvedCount = solvedIds.length;
+  const solvedCount = questions.filter(q => solvedIds.includes(q.id)).length;
   const totalCount = questions.length;
 
   return (
@@ -259,6 +262,13 @@ export function InvestigativeTerminal({
           {description}
         </p>
       </div>
+
+      {!isArchiveUnlocked && (
+        <p className="text-sm text-primary">Для поиска в архиве сопоставьте три материала в разделе «Синтез улик».</p>
+      )}
+      {!questions.some(q => q.id === 'Q01') && (
+        <p className="text-xs text-muted-foreground">Для проверки хронологии изучите журнал и уточните показания портье и Томаса Вэйла.</p>
+      )}
 
       {/* SECTION 1: Forensic Questions (Only if configured) */}
       {questions.length > 0 && (
@@ -405,15 +415,15 @@ export function InvestigativeTerminal({
         </p>
 
         <form onSubmit={handleSearchSubmit} className="relative flex items-center gap-2 font-mono">
-          <span className="shrink-0 text-xs text-primary">ОВР://АРХИВ&gt;</span>
+          <span className="hidden sm:block shrink-0 text-xs text-primary">ОВР://АРХИВ&gt;</span>
           <input
             type="text"
             autoComplete="off"
             spellCheck={false}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="flex-1 border-0 border-b border-primary/30 bg-transparent px-1 py-1.5 text-sm text-primary caret-primary placeholder:text-muted-foreground/40 focus:border-primary focus:outline-none"
-            placeholder="_"
+            className="min-w-0 flex-1 border-0 border-b border-primary/30 bg-transparent px-1 py-1.5 text-sm text-primary caret-primary placeholder:text-muted-foreground/40 focus:border-primary focus:outline-none"
+            aria-label="Поиск по архиву" placeholder="Запрос к архиву"
           />
           <button
             type="submit"

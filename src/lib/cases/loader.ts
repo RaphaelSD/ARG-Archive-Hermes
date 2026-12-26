@@ -12,7 +12,6 @@ import type {
   DeductionRebuttal,
   Location,
 } from '@/lib/archive-data';
-import { locations } from '@/lib/locations-data';
 import { FREE_CASE_IDS } from '@/lib/payments/config';
 
 // Import Case 001 structured content from content/cases/case-001/
@@ -51,14 +50,14 @@ const rawLocations = (Array.isArray(case001Locations) ? case001Locations : []) a
 export const case001: CaseFile = {
   id: meta.id ?? '001',
   number: meta.number ?? 'Дело №001',
-  archiveCode: meta.archiveCode ?? 'АРХ-001 / 2009-К12',
+  archiveCode: meta.archiveCode ?? '99-34',
   title: meta.title ?? 'Комната 12',
   status: (meta.status?.toLowerCase() === 'closed' ? 'closed' : meta.status?.toLowerCase() === 'locked' ? 'locked' : 'open') as CaseFile['status'],
   cover: meta.cover ?? '/images/case-001.jpg',
   summary: meta.summary ?? '',
   intro: meta.intro ?? {
-    investigator: meta.investigator ?? 'М. Орлов',
-    dateOpened: meta.dateOpened ?? '17.05.2009',
+    investigator: meta.investigator ?? 'Джеймс Келлер',
+    dateOpened: meta.dateOpened ?? '12.10.1999',
     lead: meta.summary ?? '',
     startingClues: Array.isArray(meta.startingClues)
       ? meta.startingClues.map((c: any) =>
@@ -106,7 +105,7 @@ export const case001: CaseFile = {
     id: doc.id,
     archiveId: doc.archiveId ?? `АРХ-${doc.id}`,
     title: doc.title,
-    kind: (doc.kind ?? (doc.type === 'photo' ? 'photo' : 'document')) as CaseDocument['kind'],
+    kind: (doc.kind ?? doc.type ?? 'document') as CaseDocument['kind'],
     date: doc.date,
     source: doc.source,
     meta: doc.meta ?? doc.description,
@@ -162,7 +161,7 @@ export const case001: CaseFile = {
       : []
     ).map((row: any) => ({
       id: row.id,
-      date: row.date ?? (row.time && row.time < '06:00' ? '17.05' : '16.05'),
+      date: row.date ?? (row.time && row.time < '06:00' ? '12.10' : '11.10'),
       time: row.time,
       number: row.number,
       duration: row.duration,
@@ -195,7 +194,7 @@ export const case001: CaseFile = {
   })) as CasePerson[],
   timeline: (Array.isArray(case001Timeline) ? case001Timeline : []).map((t: any) => ({
     id: t.id,
-    date: t.date ?? (t.time && t.time < '06:00' ? '17.05' : '16.05'),
+    date: t.date ?? (t.time && t.time < '06:00' ? '12.10' : '11.10'),
     time: t.time,
     text: t.event ?? t.text ?? '',
     event: t.event ?? t.text ?? '',
@@ -249,7 +248,6 @@ export const case001: CaseFile = {
     avatarUrl: it.avatarUrl,
     introduction: it.introduction ?? '',
     unlockedByDefault: it.unlockedByDefault,
-    unlockCondition: it.unlockCondition,
     questions: (Array.isArray(it.questions) ? it.questions : []).map((q: any) => ({
       id: q.id,
       text: q.text,
@@ -434,9 +432,9 @@ const caseCatalog: Record<string, CaseFile> = {
     number: 'Дело №003',
     archiveCode: 'АРХ-003 / 2009-С',
     title: 'Пепел и бумаги',
-    status: 'open',
+    status: 'locked',
     cover: '/images/case-003.jpg',
-    summary: 'Пожар в архиве городской администрации уничтожил документы за 1998–2004 годы. Ровно те, что запрашивал Орлов.',
+    summary: 'Пожар в архиве городской администрации уничтожил документы за 1998–2004 годы. Ровно те, что запрашивал Келлер.',
     documents: [
       { id: 'd1', title: 'Акт о пожаре', kind: 'document', meta: '3 стр.' },
       { id: 'd2', title: 'Список утраченных дел', kind: 'document', meta: '9 стр.' },
@@ -446,7 +444,7 @@ const caseCatalog: Record<string, CaseFile> = {
       { id: 'n1', title: 'Заметка #1', body: ['Сгорело именно то, что я запрашивал за неделю до пожара.', 'Совпадений такого размера не бывает.'] },
     ],
     timeline: [
-      { time: '21.11', text: 'Запрос Орлова в архив администрации.' },
+      { time: '21.11', text: 'Запрос Келлера в архив администрации.' },
       { time: '28.11, 04:12', text: 'Возгорание в правом крыле.' },
       { time: '29.11', text: 'Комиссия признаёт причиной неисправную проводку.' },
     ],

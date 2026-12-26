@@ -4,11 +4,11 @@ import { Panel } from '@/components/archive-ui';
 import { news } from '@/lib/archive-data';
 
 export const metadata: Metadata = {
-  title: 'Новости архива — Архив города Н.',
+  title: 'Новости архива — Архив Белмонда',
   description:
     'Обновления архива: новые дела, документы и локации, добавленные в расследование.',
   openGraph: {
-    title: 'Новости архива — Архив города Н.',
+    title: 'Новости архива — Архив Белмонда',
     description: 'Что нового появилось в материалах расследования.',
   },
 };

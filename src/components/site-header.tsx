@@ -8,7 +8,7 @@ import { AuthModal, type AuthUser } from '@/components/auth-modal';
 
 const nav = [
   { href: '/', label: 'Архив дел' },
-  { href: '/detective', label: 'Детектив Орлов' },
+  { href: '/detective', label: 'Детектив Келлер' },
   { href: '/city', label: 'Город' },
   { href: '/news', label: 'Новости' },
   { href: '/about', label: 'О проекте' },
@@ -125,7 +125,7 @@ export function SiteHeader() {
             </svg>
             <div className="flex flex-col">
               <span className="text-[13px] font-semibold uppercase tracking-[0.08em] text-zinc-100 leading-tight">
-                АРХИВ ГОРОДА Н.
+                АРХИВ БЕЛМОНДА
               </span>
               <span className="text-[11px] text-zinc-400 font-normal leading-tight">
                 Отдел внутренних расследований

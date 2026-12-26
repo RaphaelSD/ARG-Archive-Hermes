@@ -12,8 +12,8 @@ export function DetectiveCard({ expandable = true }: { expandable?: boolean }) {
     <div className="paper-card p-5 sm:p-6">
       <div className="flex flex-col gap-5 sm:flex-row">
         <img
-          src="/images/orlov.jpg"
-          alt="Портрет следователя Максима Орлова"
+          src="/images/keller.jpg"
+          alt="Портрет следователя Джеймса Келлера"
           width={600}
           height={760}
           loading="lazy"

@@ -7,12 +7,14 @@ import type { CaseFile } from '@/lib/archive-data';
 export function CasePageClient({
   item,
   playerEmail,
+  userId,
 }: {
   item: CaseFile;
   isGuest?: boolean;
   playerEmail?: string;
+  userId?: number;
 }) {
-  return <CaseInvestigationLayout caseFile={item} playerEmail={playerEmail} />;
+  return <CaseInvestigationLayout key={`${item.id}:${userId}`} userId={userId} caseFile={item} playerEmail={playerEmail} />;
 }
 
 export default CasePageClient;

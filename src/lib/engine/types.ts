@@ -87,6 +87,8 @@ export type InvestigationState = {
   askedQuestions: string[];
   presentedClues: string[]; // Формат: "interviewId:questionId:clueId" или "clueId"
   notes?: any[];
+  unlockedDocuments?: string[];
+  deductionPicks?: string[];
 };
 
 export type CaseEngineResult = {

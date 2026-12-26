@@ -115,6 +115,10 @@ export async function getArchiveCaseBySlug(
   const caseId = slug.replace(/^case-/, '');
   const canonical = getCase(caseId);
 
+  if (canonical && userId === undefined) {
+    return { ...canonical, isGuest: true, accessStatus: isDemoAllowedForCase(caseId) ? 'unlocked' : 'locked' };
+  }
+
   let item = null;
   try {
     item = await prisma.case.findUnique({
@@ -125,8 +129,8 @@ export async function getArchiveCaseBySlug(
         calls: true,
         mapPoints: true,
         evidence: true,
-        caseAccess: true,
-        gameProgress: true,
+        caseAccess: { where: { userId: userId ?? -1 } },
+        gameProgress: { where: { userId: userId ?? -1 } },
       },
     });
   } catch (err) {

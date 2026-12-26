@@ -4,7 +4,7 @@
     "name": "Клара Вэнс",
     "role": "Жертва",
     "status": "IDENTIFIED",
-    "description": "21 год, студентка. Приехала в Белмонт на фестиваль Riverside. Остановилась в номере 12 гостиницы Pinecrest. Убита.",
+    "description": "Приехала в Белмонд на фестиваль Riverside. Остановилась в номере 12 гостиницы Pinecrest.",
     "avatarUrl": "/images/characters/clara_vance_01.jpg",
     "image_asset": "/images/characters/clara_vance_01.jpg",
     "linkedEvidence": [
@@ -13,7 +13,9 @@
       "P01",
       "P06",
       "P08"
-    ]
+    ],
+    "age": "21",
+    "profession": "Студентка, работает в книжном магазине"
   },
   {
     "id": "char_leo",
@@ -31,9 +33,9 @@
   {
     "id": "char_thomas",
     "name": "Томас Вэйл",
-    "role": "Старый знакомый",
+    "role": "Бывший парень Клары",
     "status": "SUSPECT",
-    "description": "Гость Pinecrest (номер 10). Искал Клару вечером и скрывает, что шёл за ней после старой ссоры. Утверждает, что весь вечер провёл в баре The Lantern.",
+    "description": "Живёт в десятом номере Pinecrest. Утверждает, что после фестиваля весь вечер провёл в баре The Lantern.",
     "avatarUrl": "/images/characters/thomas_vail_01.jpg",
     "image_asset": "/images/characters/thomas_vail_01.jpg",
     "linkedEvidence": [
@@ -47,21 +49,22 @@
     "name": "Эдвард Рид",
     "role": "Ночной портье",
     "status": "CONNECTED",
-    "description": "Дежурил на ресепшене в ночь убийства. Его журнал — главный источник хронологии, но он спал часть смены и дописал записи задним числом.",
+    "description": "Дежурил на ресепшене с восьми вечера до восьми утра. Вёл журнал и обслуживал коммутатор гостиницы.",
     "avatarUrl": "/images/characters/edward_reed_01.jpg",
     "image_asset": "/images/characters/edward_reed_01.jpg",
     "linkedEvidence": [
       "I04",
       "D04",
       "clue_porter_slept"
-    ]
+    ],
+    "age": "55"
   },
   {
     "id": "char_julia",
     "name": "Джулия Ривз",
     "role": "Горничная",
     "status": "MENTIONED",
-    "description": "Нашла тело утром и вызвала полицию. Скрывает, что заходила в номер раньше из-за ошибки с бельём.",
+    "description": "Горничная Pinecrest. Сообщила о смерти Клары утром 12 октября. У неё есть запасной ключ.",
     "avatarUrl": "/images/characters/julia_reeves_01.jpg",
     "image_asset": "/images/characters/julia_reeves_01.jpg",
     "linkedEvidence": [
@@ -113,7 +116,7 @@
     "name": "Неизвестный мужчина",
     "role": "Не установлен",
     "status": "MENTIONED",
-    "description": "Человек, которого нет ни в одном журнале. Известно только то, что он был на втором этаже в ночь убийства.",
+    "description": "На снимке видна тёмная фигура. Лицо различить нельзя. Время появления в коридоре не установлено.",
     "linkedEvidence": [
       "D10"
     ],

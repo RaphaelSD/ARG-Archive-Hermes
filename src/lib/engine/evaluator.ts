@@ -85,6 +85,7 @@ export function calculateProgress(
   caseFile: CaseFile,
   state: InvestigationState
 ): number {
+  if (state.solvedQuestions.includes('case_completed')) return 100;
   const totalDocs = caseFile.documents.length;
   const totalQuestions = caseFile.terminal?.questions?.length ?? 0;
   const totalDeductions = caseFile.deductions?.length ?? 0;
@@ -116,7 +117,7 @@ export function calculateProgress(
 
   const completedUnits =
     viewedDocsCount + solvedQuestionsCount + completedDeductionsCount + Math.min(askedQuestionsCount, totalInterviews);
-  return Math.min(100, Math.max(0, Math.round((completedUnits / totalUnits) * 100)));
+  return Math.min(caseFile.id === 'case-001' ? 99 : 100, Math.max(0, Math.round((completedUnits / totalUnits) * 100)));
 }
 
 /**
@@ -161,7 +162,7 @@ export function evaluateCaseState(
     }
   }
 
-  // 3. Заметки Орлова
+  // 3. Заметки Келлера
   for (const note of caseFile.notes) {
     if (isConditionMet(note.unlockCondition, state)) {
       availableNoteIds.add(note.id);

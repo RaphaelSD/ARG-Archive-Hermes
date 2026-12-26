@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 import { getSessionUser } from '@/lib/auth/session';
 
+import { FREE_CASE_IDS, normalizeCaseId } from '@/lib/payments/config';
+import { ensureCaseRecord, hasCaseAccess } from '@/lib/payments/service';
+
 export const dynamic = 'force-dynamic';
 
 function safeParseJsonArray<T = unknown>(raw: string | null | undefined): T[] {
@@ -43,9 +46,10 @@ function sanitizeNotes(value: unknown): unknown[] {
   }
 }
 
-function normalizeSlug(rawCaseId: string): string {
-  const trimmed = rawCaseId.trim();
-  return trimmed.startsWith('case-') ? trimmed : `case-${trimmed}`;
+async function accessibleCase(userId: number, id: string) {
+  const caseId = normalizeCaseId(id);
+  if (!FREE_CASE_IDS.includes(caseId) && !(await hasCaseAccess(userId, caseId))) return null;
+  return prisma.case.findUnique({ where: { slug: 'case-' + caseId }, select: { id: true } });
 }
 
 export async function GET(request: NextRequest) {
@@ -71,15 +75,9 @@ export async function GET(request: NextRequest) {
     }
 
     const cleanCaseId = rawCaseId.trim();
-    const slug = normalizeSlug(cleanCaseId);
+    const caseItem = await accessibleCase(user.id, cleanCaseId);
 
-    // 4. Find Case in database
-    const caseItem = await prisma.case.findUnique({
-      where: { slug },
-      select: { id: true, slug: true },
-    });
-
-    if (!caseItem) {
+    if (!caseItem && !FREE_CASE_IDS.includes(normalizeCaseId(cleanCaseId))) {
       return NextResponse.json(
         { error: 'Дело не найдено' },
         { status: 404 }
@@ -87,7 +85,7 @@ export async function GET(request: NextRequest) {
     }
 
     // 5 & 6. Find GameProgress for userId + caseId
-    const progressRecord = await prisma.gameProgress.findUnique({
+    const progressRecord = caseItem && await prisma.gameProgress.findUnique({
       where: {
         userId_caseId: {
           userId: user.id,
@@ -98,7 +96,7 @@ export async function GET(request: NextRequest) {
 
     if (!progressRecord) {
       return NextResponse.json({
-        isGuest: false,
+        isGuest: false, userId: user.id,
         caseId: cleanCaseId,
         progress: 0,
         solvedQuestions: [],
@@ -111,7 +109,7 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json({
-      isGuest: false,
+      isGuest: false, userId: user.id,
       caseId: cleanCaseId,
       progress: progressRecord.progress,
       solvedQuestions: safeParseJsonArray<string>(progressRecord.solvedQuestions),
@@ -159,6 +157,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (body.userId !== undefined && body.userId !== user.id) {
+      return NextResponse.json({ error: 'Сеанс изменился' }, { status: 409 });
+    }
+
     // 4. Validate caseId
     const rawCaseId = body.caseId;
     if (!rawCaseId || typeof rawCaseId !== 'string' || !rawCaseId.trim()) {
@@ -169,19 +171,20 @@ export async function POST(request: NextRequest) {
     }
 
     const cleanCaseId = rawCaseId.trim();
-    const slug = normalizeSlug(cleanCaseId);
-
-    // 5 & 6. Find Case
-    const caseItem = await prisma.case.findUnique({
-      where: { slug },
-      select: { id: true, slug: true },
-    });
+    const caseItem = FREE_CASE_IDS.includes(normalizeCaseId(cleanCaseId))
+      ? await ensureCaseRecord(cleanCaseId)
+      : await accessibleCase(user.id, cleanCaseId);
 
     if (!caseItem) {
       return NextResponse.json(
         { error: 'Дело не найдено' },
         { status: 404 }
       );
+    }
+
+    if (body.reset === true) {
+      await prisma.gameProgress.deleteMany({ where: { userId: user.id, caseId: caseItem.id } });
+      return NextResponse.json({ success: true });
     }
 
     // Sanitize fields

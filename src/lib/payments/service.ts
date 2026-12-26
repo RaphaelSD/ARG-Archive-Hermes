@@ -14,13 +14,13 @@ export async function ensureCaseRecord(caseId: string) {
   const canonical = getCase(id);
   const season = await prisma.season.upsert({
     where: { slug: 'season-1' },
-    update: {},
+    update: { slug: 'season-1' },
     create: { slug: 'season-1', title: 'Season 1' },
   });
 
   return prisma.case.upsert({
     where: { slug },
-    update: {},
+    update: { slug },
     create: {
       slug,
       seasonId: season.id,

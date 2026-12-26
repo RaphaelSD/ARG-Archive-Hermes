@@ -187,7 +187,7 @@ export function EvidenceViewer({
       case 'map':
         return { label: 'ПЛАН-СХЕМА МЕСТНОСТИ', icon: MapPin, stamp: 'СХЕМА ОВР' };
       case 'note':
-        return { label: 'СЛУЖЕБНАЯ ЗАМЕТКА', icon: StickyNote, stamp: 'ЗАПИСИ ОРЛОВА' };
+        return { label: 'СЛУЖЕБНАЯ ЗАМЕТКА', icon: StickyNote, stamp: 'ЗАПИСИ КЕЛЛЕРА' };
       default:
         return { label: 'МАТЕРИАЛ ДЕЛА', icon: FileText, stamp: 'АРХИВ' };
     }
@@ -661,7 +661,7 @@ export function EvidenceViewer({
             {/* Linked Locations */}
             {relatedLocs.length > 0 && (
               <div className="space-y-2">
-                <span className="label-xs text-muted-foreground block">СВЯЗАННЫЕ ЛОКАЦИИ ГОРОДА Н.:</span>
+                <span className="label-xs text-muted-foreground block">СВЯЗАННЫЕ ЛОКАЦИИ БЕЛМОНДА:</span>
                 <div className="flex flex-wrap gap-2">
                   {relatedLocs.map((loc) => (
                     <div

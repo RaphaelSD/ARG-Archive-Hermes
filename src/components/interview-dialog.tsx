@@ -77,7 +77,7 @@ export function InterviewDialog({
       {
         id: `q-${Date.now()}`,
         type: 'question',
-        speaker: 'Следователь Орлов',
+        speaker: 'Следователь Келлер',
         text: q.text,
       },
       {
@@ -106,7 +106,7 @@ export function InterviewDialog({
       {
         id: `pres-${Date.now()}`,
         type: 'presentation',
-        speaker: 'Следователь Орлов',
+        speaker: 'Следователь Келлер',
         text: `Предъявлено вещественное доказательство: ${clue?.title ?? selectedClueId}`,
         clueTitle: clue?.title,
       },

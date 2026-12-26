@@ -1,3 +1,4 @@
+import os
 import sys
 from playwright.sync_api import sync_playwright
 OUT='public/images/case-001/'
@@ -69,7 +70,7 @@ d05f=f'''<div class="paper" style="left:250px;top:80px;width:1500px;height:940px
 <div style="position:absolute;left:130px;right:130px;top:437px;height:46px;background:rgba(250,230,60,.45);mix-blend-mode:multiply"></div>
 <div style="position:absolute;left:130px;right:130px;top:545px;height:46px;background:rgba(250,230,60,.45);mix-blend-mode:multiply"></div>
 <svg style="position:absolute;left:1180px;top:520px" width="150" height="90"><path d="M10 55 L45 80 L130 10" fill="none" stroke="#1d3a8a" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/></svg>
-<div class="stamp" style="right:170px;top:660px;font-size:34px;transform:rotate(-10deg)">КОПИЯ<br><span style="font-size:20px">ОВР / БЕЛМОНТ</span></div></div>'''
+<div class="stamp" style="right:170px;top:660px;font-size:34px;transform:rotate(-10deg)">КОПИЯ<br><span style="font-size:20px">ОВР / БЕЛМОНД</span></div></div>'''
 
 # floor plan
 def rooms():
@@ -109,7 +110,7 @@ plan=f'''<div class="paper" style="left:120px;top:60px;width:1760px;height:980px
 </div>'''
 pages={'pinecrest_reception_logbook_ru.jpg':d04,'pinecrest_call_log_1999_ru.jpg':d05f,'pinecrest_floor_plan_90s_ru.jpg':plan}
 with sync_playwright() as p:
-    b=p.chromium.launch(); pg=b.new_page(viewport={'width':2000,'height':1100})
+    b=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH')); pg=b.new_page(viewport={'width':2000,'height':1100})
     for fn,html in pages.items():
         pg.set_content(BASE.replace("@@BODY@@",html)); pg.wait_for_timeout(300); pg.screenshot(path=OUT+fn,type='jpeg',quality=84)
     b.close()

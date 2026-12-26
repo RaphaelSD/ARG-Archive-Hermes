@@ -27,8 +27,8 @@ export async function sendLoginCodeEmail(to: string, code: string) {
   await getTransporter().sendMail({
     from: process.env.EMAIL_FROM,
     to,
-    subject: `Код входа в Архив города Н.: ${code}`,
+    subject: `Код входа в Архив Белмонда: ${code}`,
     text: `Ваш код входа: ${code}\n\nКод действует 10 минут. Если вы не запрашивали вход, просто проигнорируйте это письмо.`,
-    html: `<p>Ваш код входа в Архив города Н.:</p><p style="font-size:28px;font-weight:bold;letter-spacing:6px">${code}</p><p>Код действует 10 минут. Если вы не запрашивали вход, просто проигнорируйте это письмо.</p>`,
+    html: `<p>Ваш код входа в Архив Белмонда:</p><p style="font-size:28px;font-weight:bold;letter-spacing:6px">${code}</p><p>Код действует 10 минут. Если вы не запрашивали вход, просто проигнорируйте это письмо.</p>`,
   });
 }

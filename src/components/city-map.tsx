@@ -16,7 +16,7 @@ import { locations as defaultLocations, type CaseLocation } from '@/lib/location
 import { cn } from '@/lib/utils';
 import { evidenceTitle } from '@/lib/evidence-title';
 
-// Схематичная карта города Белмонт: река с востока, парк у набережной, квартальная сетка, вокзал
+// Схематичная карта города Белмонд: река с востока, парк у набережной, квартальная сетка, вокзал
 function CityBackdrop() {
   const hStreets = [18, 40, 62, 84];
   const vStreets = [30, 62, 94, 124];
@@ -96,7 +96,7 @@ function CityBackdrop() {
         <text x="106" y="40.5" fill="oklch(0.55 0.05 150)">ПАРК RIVERSIDE</text>
       </g>
       <text x="80" y="108" textAnchor="middle" fontFamily="var(--font-display)" fontSize="3.2" letterSpacing="2" fill="oklch(0.45 0.018 255)">
-        БЕЛМОНТ // 1999
+        БЕЛМОНД // 1999
       </text>
       {/* север */}
       <g transform="translate(8 9)" stroke="oklch(0.6 0.036 255)" fill="oklch(0.6 0.036 255)" strokeWidth="0.5">
@@ -145,8 +145,9 @@ export function CityMap({
   };
 
   return (
-    <div className={cn('grid gap-5', compact ? 'md:grid-cols-[1fr_240px]' : 'lg:grid-cols-[1fr_300px]')}>
-      <div className="relative aspect-[16/11] overflow-hidden border border-border/70 bg-background">
+    <div className={cn('grid gap-5', !compact && 'lg:grid-cols-[minmax(0,1fr)_230px]')}>
+      <div className="relative min-w-0 overflow-hidden border border-border/70 bg-background">
+        <div className="relative aspect-[16/11]">
         <CityBackdrop />
 
         {allLocations.map((loc) => {
@@ -175,19 +176,20 @@ export function CityMap({
           );
         })}
 
-        {/* Selected location overlay on map */}
-        <div className="absolute bottom-0 left-0 right-0 border-t border-border/60 bg-background/95 p-3 sm:px-4 sm:py-3 space-y-2 backdrop-blur-sm z-20">
+        </div>
+        {/* Location description stays below the pins on narrow screens. */}
+        <div className="border-t border-border/60 bg-background/95 p-3 sm:px-4 sm:py-3 space-y-2 backdrop-blur-sm z-20">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <p className="label-xs text-primary font-semibold">{selected.name}</p>
-              <span className={cn(
+              {onExploreLocation && <span className={cn(
                 'text-[10px] font-mono px-1.5 py-0.2 border',
                 isExplored(selected)
                   ? 'border-primary/40 bg-primary/10 text-primary'
                   : 'border-muted-foreground/40 bg-muted/20 text-muted-foreground'
               )}>
                 {isExplored(selected) ? 'ИССЛЕДОВАНО' : 'ТРЕБУЕТ ОСМОТРА'}
-              </span>
+              </span>}
             </div>
             {selected.address && (
               <span className="text-[11px] font-mono text-muted-foreground">
@@ -198,9 +200,9 @@ export function CityMap({
           
           <p className="text-xs text-muted-foreground leading-relaxed">{selected.description}</p>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/40">
+          <div className={onExploreLocation ? "flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/40" : "hidden"}>
             {/* Linked evidence on location */}
-            {selected.relatedEvidenceIds && selected.relatedEvidenceIds.length > 0 ? (
+            {isExplored(selected) && selected.relatedEvidenceIds && selected.relatedEvidenceIds.length > 0 ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-display flex items-center gap-1">
                   <FileText className="size-3 text-primary" /> Улики:

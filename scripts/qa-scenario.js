@@ -11,7 +11,7 @@ const mk=()=>({viewedEvidence:[],solvedQuestions:[],completedDeductions:[],explo
 const add=(a,x)=>{if(x&&!a.includes(x)){a.push(x);return true}return false};
 function actions(s){
   const A=[];
-  const avail=d=>d.unlockedByDefault!==false&&!d.unlockCondition||isConditionMet(d.unlockCondition,s);
+  const avail=d=>d.unlockCondition?isConditionMet(d.unlockCondition,s):d.unlockedByDefault!==false;
   for(const d of docs){ if(avail(d)) A.push([`view ${d.id}`,()=>add(s.viewedEvidence,d.id)]);
     if(avail(d)&&s.viewedEvidence.includes(d.id)) for(const h of d.hotspots||[]) A.push([`hotspot ${h.id}`,()=>{let c=add(s.discoveredHotspots,h.id);if(h.resultEvidenceId)c=add(s.viewedEvidence,h.resultEvidenceId)||c;return c}]);}
   for(const iv of ivs){ if(iv.unlockCondition&&!isConditionMet(iv.unlockCondition,s)) continue;
@@ -37,14 +37,20 @@ const spoilers=['D10','A01','A02','A03','N01'];
 let bad=0;
 for(const mode of ['fwd','rev',...Array(200).fill('rand')]){
   const {s,log}=run(mode);
-  const reach=d=>d.unlockedByDefault!==false&&!d.unlockCondition||isConditionMet(d.unlockCondition,s);
+  const reach=d=>d.unlockCondition?isConditionMet(d.unlockCondition,s):d.unlockedByDefault!==false;
   const unreachable=docs.filter(d=>!reach(d)).map(d=>d.id);
   if(unreachable.length){bad++;console.log(mode,'UNREACHABLE',unreachable)}
   // spoiler order: first index of archive actions vs deduction
   const iD=log.indexOf('deduction');
   const early=log.slice(0,iD).filter(x=>x.startsWith('search'));
   if(early.length){bad++;console.log('search before deduction',early)}
-  const iQ=log.indexOf('solve Q01'); const iT=log.indexOf('ask q_thomas_04');
+  const iQ=log.indexOf('solve Q01');
+  if(iD<0 || iQ<0 || !['archive_hit_A118','archive_hit_C204'].every(x=>s.solvedQuestions.includes(x))) bad++;
+  for (const id of spoilers) {
+    const index=log.indexOf('view '+id);
+    const required=id==='D10'?iQ:iD;
+    if(index<=required) {bad++;console.log('unreachable or early',id)}
+  }
   if(iQ>=0&&iQ<log.indexOf('view D04')) {bad++;console.log('Q01 before D04')}
 }
 console.log('issues:',bad);
@@ -52,3 +58,5 @@ const f=run('fwd');console.log('steps',f.log.length,'unsolved locs',locs.filter(
  'unasked',ivs.flatMap(i=>i.questions).filter(q=>!f.s.askedQuestions.includes(q.id)).map(q=>q.id));
 // start state spoilers
 const s0=mk();console.log('available at start:',docs.filter(d=>d.unlockedByDefault!==false&&!d.unlockCondition||isConditionMet(d.unlockCondition,s0)).map(d=>d.id).join(','));
+
+if(bad) process.exitCode=1;

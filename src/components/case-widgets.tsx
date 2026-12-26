@@ -181,7 +181,7 @@ export function NotesBoard({ notes }: { notes: CaseNote[] }) {
           <>
             <div className="flex items-center justify-between border-b border-ink/20 pb-2">
               <p className="font-display text-xs uppercase tracking-wider text-ink/80">{selected?.title}</p>
-              <span className="font-mono text-[10px] text-ink/60">АРХИВ ОРЛОВА</span>
+              <span className="font-mono text-[10px] text-ink/60">АРХИВ КЕЛЛЕРА</span>
             </div>
             <div className="mt-3 space-y-2 font-hand text-xl leading-snug text-ink/90">
               {selected?.body.map((line, i) => <p key={i}>{line}</p>)}

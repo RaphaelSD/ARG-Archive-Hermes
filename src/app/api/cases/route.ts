@@ -7,7 +7,7 @@ export async function GET() {
   const user = await getSessionUser();
 
   if (!user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    return NextResponse.json({ isGuest: true, cases: [] });
   }
 
   const season = await prisma.season.findFirst({
@@ -39,7 +39,7 @@ export async function GET() {
     accessStatus: FREE_CASE_IDS.includes(item.slug.replace(/^case-/, ''))
       ? 'unlocked'
       : byCaseId.get(item.id)?.status ?? 'locked',
-    progress: byCaseId.get(item.id) ? progressByCaseId.get(item.id) ?? 0 : 0,
+    progress: progressByCaseId.get(item.id) ?? 0,
   }));
 
   return NextResponse.json({ cases });

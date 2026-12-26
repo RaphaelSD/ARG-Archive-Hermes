@@ -36,36 +36,34 @@ export default function ArchiveHome() {
 
   const isDevMode = process.env.NODE_ENV === 'development';
 
-  const checkCompletedStatus = () => {
-    try {
-      const is001Completed =
-        localStorage.getItem('arg_case_001_status') === 'completed' ||
-        localStorage.getItem('arg_case_status_001') === 'completed' ||
-        localStorage.getItem('arg_case_state_001_completed') === 'true';
-
-      if (is001Completed) {
-        setCompletedCases({ '001': true });
-      } else {
-        setCompletedCases({});
-      }
-    } catch {
-      // Ignore localStorage errors
-    }
-  };
-
   useEffect(() => {
-    checkCompletedStatus();
-    fetch('/api/cases')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!data?.cases) return;
-        const unlocked: Record<string, boolean> = Object.fromEntries(FREE_CASE_IDS.map((id) => [id, true]));
-        for (const c of data.cases as Array<{ slug: string; accessStatus: string }>) {
-          if (c.accessStatus === 'unlocked') unlocked[c.slug.replace(/^case-/, '')] = true;
+    let active = true;
+    fetch('/api/cases', { cache: 'no-store' })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (!active || !data?.cases) return;
+        if (data.isGuest) {
+          try {
+            const guest = JSON.parse(localStorage.getItem('arg_case_state_case-001') ?? '{}');
+            const done = guest.solvedQuestions?.includes('case_completed')
+              || localStorage.getItem('arg_case_001_status') === 'completed'
+              || localStorage.getItem('arg_case_status_001') === 'completed';
+            setCompletedCases({ '001': Boolean(done) });
+          } catch {}
+          return;
         }
+        const unlocked: Record<string, boolean> = Object.fromEntries(FREE_CASE_IDS.map(id => [id, true]));
+        const completed: Record<string, boolean> = {};
+        for (const c of data.cases) {
+          const id = normalizeCaseId(c.slug);
+          if (c.accessStatus === 'unlocked') unlocked[id] = true;
+          if (c.progress === 100) completed[id] = true;
+        }
+        setCompletedCases(completed);
         setUnlockedCases(unlocked);
       })
       .catch(() => {});
+    return () => { active = false; };
   }, []);
 
   const handleResetDevProgress = () => {
@@ -73,7 +71,7 @@ export default function ArchiveHome() {
       const keysToRemove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (key && (key.startsWith('arg_') || key.includes('case'))) {
+        if (key?.startsWith('arg_') && !key.includes('_user_') && !key.startsWith('arg_music_')) {
           keysToRemove.push(key);
         }
       }
@@ -115,7 +113,7 @@ export default function ArchiveHome() {
               className="border border-emerald-500/80 bg-emerald-900/60 hover:bg-emerald-800 px-2.5 py-1 text-[11px] uppercase font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95"
               title="Очистить весь прогресс и кэш расследований в localStorage"
             >
-              <span>Сбросить прогресс (DEV)</span>
+              <span>Сброс гостевой игры (DEV)</span>
             </button>
             <span className="border border-emerald-500/40 bg-emerald-900/50 px-2 py-0.5 text-[10px] uppercase font-bold">
               DEV
@@ -128,7 +126,7 @@ export default function ArchiveHome() {
       {resetNotice && (
         <div className="mb-4 flex items-center gap-2 border border-emerald-500 bg-emerald-950 px-4 py-3 font-mono text-xs text-emerald-300 animate-in fade-in slide-in-from-top-2">
           <CheckCircle2 className="size-4 text-emerald-400" />
-          <span>ПРОГРЕСС РАССЛЕДОВАНИЙ УСПЕШНО ОЧИЩЕН В LOCALSTORAGE. Состояние сброшено к чистому листу.</span>
+          <span>Гостевой прогресс в этом браузере сброшен.</span>
         </div>
       )}
 
@@ -154,7 +152,7 @@ export default function ArchiveHome() {
                 Архив дел
               </h1>
               <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-                Вы получили доступ к оперативным материалам детектива Максима Орлова.
+                Вы получили доступ к оперативным материалам детектива Джеймса Келлера.
               </p>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                 Изучайте документы, сопоставляйте улики, биллинг и показания свидетелей, чтобы восстановить картину событий.
@@ -182,7 +180,7 @@ export default function ArchiveHome() {
                   ? 'DEV: ВСЕ ЭПИЗОДЫ ДОСТУПНЫ'
                   : completedCases['001']
                   ? 'ПРОЙДЕНО: 1 ИЗ 1 ДОСТУПНЫХ'
-                  : `ДОСТУПНО: ${1 + Object.keys(unlockedCases).filter((id) => id !== '001').length} ИЗ ${cases.length}`}
+                  : `ДОСТУПНО: ${1 + Object.keys(unlockedCases).filter((id) => id !== '001').length} ИЗ ${Math.min(3, cases.length)}`}
               </span>
             </div>
 
@@ -206,19 +204,19 @@ export default function ArchiveHome() {
                 Новые эпизоды добавляются по мере расширения архива
               </span>
               <span className="hidden sm:inline text-[10px] uppercase text-primary/80">
-                СЕЗОН 1 // БЕЛМОНТСКИЕ ДЕЛА
+                СЕЗОН 1 // ДЕЛА БЕЛМОНДА
               </span>
             </div>
           </section>
         </div>
 
-        {/* ПРАВАЯ ЗОНА: Карточка Орлова + Карта Города Н. */}
+        {/* ПРАВАЯ ЗОНА: Карточка Келлера + Карта Белмонда */}
         <div className="space-y-4">
-          <Panel title="Детектив Орлов" back="Назад к архиву" backTo="/">
+          <Panel title="Детектив Келлер" back="Назад к архиву" backTo="/">
             <DetectiveCard />
           </Panel>
           <Panel
-            title="Город Н."
+            title="Белмонд"
             back="Назад к архиву"
             backTo="/"
             action={
@@ -340,15 +338,15 @@ function CaseCard({
   onOpenTeaser: () => void;
 }) {
   const router = useRouter();
-  const isCase001 = caseItem.id === '001';
-  const openCase = () => router.push(`/cases/${caseItem.id}`);
+  const isCase001 = normalizeCaseId(caseItem.id) === '001';
+  const openCase = () => router.push(`/cases/${normalizeCaseId(caseItem.id)}`);
   const handleCardClick = isUnlocked ? openCase : onOpenTeaser;
 
   // Карточка 1: Дело №001 «Комната 12»
   if (isCase001) {
     return (
       <div className="group flex min-h-[320px] flex-col justify-between border-2 border-primary/60 bg-card p-4 transition-all hover:border-primary hover:shadow-[0_0_25px_rgba(234,179,8,0.15)] focus:outline-none">
-        <Link href={`/cases/${caseItem.id}`} className="block focus:outline-none">
+        <Link href={`/cases/${normalizeCaseId(caseItem.id)}`} className="block focus:outline-none">
           <div className="flex items-center justify-between">
             <span className="label-xs text-primary font-mono font-bold">{caseItem.number}</span>
             <div className="flex items-center gap-1.5">
@@ -395,10 +393,10 @@ function CaseCard({
         <div className="mt-4 border-t border-border/60 pt-3 flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <Link
-              href={`/cases/${caseItem.id}`}
+              href={`/cases/${normalizeCaseId(caseItem.id)}`}
               className="font-display text-xs uppercase tracking-[0.14em] text-primary flex items-center gap-2 hover:translate-x-1 transition-transform font-bold"
             >
-              <span>{isDevMode ? 'Начать расследование (DEV)' : isCompleted ? 'Пройдено (Материалы)' : 'Начать расследование'}</span>
+              <span>{isDevMode ? 'Начать расследование (DEV)' : isCompleted ? 'Посмотреть финал' : 'Начать расследование'}</span>
               <ArrowRight className="size-3.5" />
             </Link>
             <span className="font-mono text-[10px] text-muted-foreground uppercase">
@@ -417,9 +415,9 @@ function CaseCard({
                   onResetProgress();
                 }}
                 className="text-[10px] font-mono uppercase text-emerald-400 hover:text-emerald-200 border border-emerald-600/50 bg-emerald-950/40 px-2 py-1 flex items-center gap-1.5 transition-colors active:scale-95"
-                title="Сбросить прогресс только этого дела"
+                title="Сбросить гостевой прогресс"
               >
-                <span>Сброс прогресса (DEV)</span>
+                <span>Сброс гостевой игры (DEV)</span>
               </button>
               <span className="text-[9px] font-mono text-emerald-500/80 uppercase">
                 чистый лист
