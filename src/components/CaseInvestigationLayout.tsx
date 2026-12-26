@@ -13,25 +13,14 @@ import {
   ChevronDown,
   ChevronLeft,
   Search,
-  Settings,
   Crosshair,
   ArrowRight,
   Lightbulb,
-  Edit3,
   BookText,
   Columns,
-  Maximize2,
   X,
-  CheckCircle2,
-  Shield,
-  BookOpen,
-  Lock,
-  Unlock,
   Terminal,
   RotateCcw,
-  AlertCircle,
-  Eye,
-  KeyRound,
   ShieldCheck,
   Clock,
   AlertTriangle,
@@ -40,6 +29,8 @@ import {
 } from 'lucide-react';
 
 
+import { Room12Synthesis, orderPicks } from './room12-synthesis';
+import { useEscape } from './use-escape';
 import { useCaseEngine } from '@/lib/engine/useCaseEngine';
 import { isConditionMet } from '@/lib/engine/evaluator';
 import { BackgroundMusic } from '@/components/background-music';
@@ -134,25 +125,24 @@ export default function CaseInvestigationLayout({
 
   const firstId = caseFile.intro?.startingClues?.[0]?.evidenceId ?? caseFile.documents[0]?.id ?? 'D01';
   const [selectedItemId, selectItem] = useState(firstId);
-  const setSelectedItemId = (id: string) => {
-    selectItem(id);
-    if (window.innerWidth < 1024) {
-      requestAnimationFrame(() => document.getElementById('case-viewer')?.scrollIntoView({ block: 'start' }));
+  const photoReturn = useRef(firstId);
+  const scrollTo = (id: string) => requestAnimationFrame(() => {
+    const target = document.getElementById(id);
+    if (target && (window.innerWidth < 1024 || target.getBoundingClientRect().top < 56)) {
+      target.scrollIntoView({ block: 'start' });
     }
+  });
+  const setSelectedItemId = (id: string) => {
+    if (!photosList.some(photo => photo.id === selectedItemId)) photoReturn.current = selectedItemId;
+    selectItem(id);
+    scrollTo('case-viewer');
   };
   const [activeTab, setActiveTab] = useState<'people' | 'keller' | 'diary'>('people');
   const [selectedCharacterId, setSelectedCharacterId] = useState<string>('char_clara');
 
-  // Дедукция: игрок сам выбирает три материала, образующих повторяющийся «почерк» преступника
-  const [deductionMisses, setDeductionMisses] = useState(0);
-  const [deductionMessage, setDeductionMessage] = useState<string | null>(null);
-
-  // Раскрытие категорий в левом меню
-  const [isDocsOpen, setIsDocsOpen] = useState(true);
-  const [isPhotosOpen, setIsPhotosOpen] = useState(true);
-  const [isCallsOpen, setIsCallsOpen] = useState(false);
-  const [isMapsOpen, setIsMapsOpen] = useState(false);
-  const [isNewBannerVisible, setIsNewBannerVisible] = useState(true);
+  const [synthesisOpen, setSynthesisOpen] = useState(false);
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<string[]>(['Звонки', 'Планы']);
 
   // Поиск и ввод ключей разблокировки
   const [keyInput, setKeyInput] = useState('');
@@ -180,7 +170,7 @@ export default function CaseInvestigationLayout({
   // ----------------------------------------------------------
 
   const { state, markEvidenceViewed, isLoaded } = engine;
-  const deductionPicks = state.deductionPicks ?? ['', '', ''];
+  const deductionPicks = orderPicks(state.deductionPicks ?? []);
   const notesText = state.notes?.find(n => n?.id === 'notebook')?.text ?? '';
   const isFinaleActive = state.solvedQuestions.includes('case_completed');
   const [finaleCharIndex, setFinaleCharIndex] = useState(FINALE_FULL_TEXT.length);
@@ -284,6 +274,7 @@ export default function CaseInvestigationLayout({
   // Открыть материал из окна допроса, карты или терминала
   const openEvidenceFromPanel = (evidenceId: string) => {
     if (isDocUnlocked(evidenceId)) {
+      setUnlockFeedback(null);
       setSelectedItemId(evidenceId);
       setActivePanel(null);
     } else {
@@ -304,8 +295,6 @@ export default function CaseInvestigationLayout({
     return allDocuments.filter((d) => d.kind === 'map');
   }, [allDocuments]);
 
-  // Новые разблокированные материалы (для подкатегории "НОВЫЕ МАТЕРИАЛЫ")
-  const newMaterials = allDocuments.filter(d => isDocUnlocked(d.id) && !state.viewedEvidence.includes(d.id)).slice(-3);
   const currentItem: CaseMaterial = (canRead && allDocuments.find(d => d.id === selectedItemId))
     || allCalls.find(c => c.id === selectedItemId)
     || allDocuments.find(d => d.id === firstId) || allDocuments[0] || { id: '', title: '' };
@@ -313,61 +302,24 @@ export default function CaseInvestigationLayout({
     (currentItem.content?.startsWith('/images/') ? currentItem.content : undefined);
   const previewMap = currentItem.id === 'MAP-01';
 
-  // Проверка открытости персонажа:
-  // Клара Вэнс и горничная Джулия известны сразу из рапорта D01.
-  // Остальные открываются, если разблокированы связанные с ними улики (или упомянуты в найденных тегах).
-  const isCharacterUnlocked = (char: CaseCharacter) => {
-    if (!char) return false;
-    if (char.id === 'char_clara' || char.id === 'char_julia') return true;
-    const viewed = engine.state.viewedEvidence ?? [];
-    // Человек становится известен, когда изучен связанный с ним материал или стал доступен его допрос
-    if (char.linkedEvidence && char.linkedEvidence.some((evId) => viewed.includes(evId))) return true;
-    return (engine.availableInterviews ?? []).some((iv: any) => iv.personId === char.id);
-  };
-
-  const activeCharacter = allPeople.find(p => p.id === selectedCharacterId) ?? allPeople[0];
-
-  // ==========================================================
-  // 3. ИГРОВЫЕ ДЕЙСТВИЯ (UNLOCK, HOTSPOTS, NOTES)
-  // ==========================================================
-
-  // Три константы дела (ритуал, трофей, счётчик). Игроку они не подписаны:
-  // он сам выбирает материалы. Для каждой константы подходит один из перечисленных материалов.
-  const DEDUCTION_CONSTANTS: string[][] = [
-    ['P02'], // чёрная ткань на зеркале
-    ['P03'], // часы со стрелками на 3
-    ['P06', 'D03', 'clue_ring_confirmed_stolen'], // пропавшее кольцо
-  ];
-
-  // Выбирать можно только уже открытые фотографии и документы
-  const deductionCandidates = allDocuments.filter(
-    (d) => (d.kind === 'photo' || d.kind === 'document') && isDocUnlocked(d.id)
+  // Interview availability isn't evidence of someone's identity. A surname lookup
+  // records a single dossier, never a whole document or another person's interview.
+  const knownPeople = allPeople.filter(person =>
+    ['char_clara', 'char_julia'].includes(person.id) ||
+    state.viewedEvidence.includes('person:' + person.id) ||
+    person.linkedEvidence?.some(id => state.viewedEvidence.includes(id))
   );
-
-  const isDeductionSetCorrect = (picks: string[]) => {
-    if (picks.length !== 3 || picks.some((id) => !isDocUnlocked(id)) || new Set(picks).size !== picks.length) return false;
-    return DEDUCTION_CONSTANTS.every((group) => picks.some((id) => group.includes(id)));
+  const activeCharacter = knownPeople.find(p => p.id === selectedCharacterId) ?? knownPeople[0];
+  const availableInterviews = engine.availableInterviews.filter(iv => knownPeople.some(p => p.id === iv.personId));
+  const interview = availableInterviews.find(iv => iv.personId === activeCharacter?.id);
+  const showPerson = (id: string) => {
+    const dossier = document.getElementById('dossier');
+    if (dossier) dossier.scrollTop = 0;
+    setSelectedCharacterId(id);
+    setActiveTab('people');
+    scrollTo('dossier');
   };
-
-  const handleCheckDeduction = () => {
-    if (deductionPicks.some((id) => !id)) {
-      setDeductionMessage('Выберите материал в каждой из трёх ячеек.');
-      return;
-    }
-    if (isDeductionSetCorrect(deductionPicks)) {
-      setDeductionMessage(null);
-      engine.solveQuestion('archive_unlocked');
-      return;
-    }
-    const misses = deductionMisses + 1;
-    setDeductionMisses(misses);
-    setDeductionMessage(
-      misses >= 3
-        ? 'Недостаточно оснований. Подсказка: ищите то, что не принадлежит гостинице, то, что пропало, и то, что остановилось.'
-        : 'Недостаточно оснований: эти материалы не образуют повторяющийся признак. Попробуйте другое сочетание.'
-    );
-  };
-
+  const deductionCandidates = allDocuments.filter(d => isDocUnlocked(d.id));
   const deductionConfirmed = engine.isArchiveUnlocked;
   const archiveMatchFound = deductionConfirmed && ['archive_hit_A118', 'archive_hit_C204'].every(id => state.solvedQuestions.includes(id));
   const canFinish = archiveMatchFound && state.solvedQuestions.includes('Q01');
@@ -397,9 +349,25 @@ export default function CaseInvestigationLayout({
   // Ввод ключа / разблокировка
   const handleUnlockKey = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const query = keyInput.trim().toLowerCase().replace(/ё/g, 'е').replace(/^(?:№\s*)?12$/, 'номер 12');
+    const normalize = (value: string) => value.trim().toLowerCase().replace(/ё/g, 'е')
+      .replace(/вейл/g, 'вэйл').replace(/[.,!?]+$/, '').replace(/\s+/g, ' ');
+    const query = normalize(keyInput).replace(/^(?:№\s*)?12$/, 'номер 12');
     if (!query) return;
 
+    const person = allPeople.find(p => {
+      if (p.id === 'char_unknown') return false;
+      const name = normalize(p.name);
+      const tokens = name.split(' ');
+      return tokens.includes(query) || name === query || tokens.reverse().join(' ') === query;
+    });
+    if (person) {
+      markEvidenceViewed('person:' + person.id);
+      showPerson(person.id);
+      setPeopleOpen(true);
+      setKeyInput('');
+      setUnlockFeedback({ message: 'Открыто досье · ' + person.name, type: 'success' });
+      return;
+    }
     if (query.length < 3) {
       setUnlockFeedback({
         message: '[ОТКАЗ В ДОСТУПЕ]: Слишком короткий запрос. Введите ключевое слово из материалов дела.',
@@ -408,85 +376,32 @@ export default function CaseInvestigationLayout({
       return;
     }
 
-    let blockedByCondition = 0;
-
-    // Ищем заблокированные материалы, совпадающие по search_tags, названию или id
-    const newlyUnlocked = allDocuments.filter((doc) => {
-      if (isDocUnlocked(doc.id)) return false;
-
-      const matchesTag = doc.search_tags?.some((tag) => {
-        const t = tag.toLowerCase().replace(/ё/g, 'е');
-        return t === query || query.includes(t) || t.includes(query);
-      });
-      const matchesTitle = doc.title.toLowerCase().includes(query);
-      const matchesId =
-        doc.id.toLowerCase() === query ||
-        doc.id.toLowerCase().replace(/[^a-z0-9]/g, '') === query.replace(/[^a-z0-9]/g, '');
-
-      if (!(matchesTag || matchesTitle || matchesId)) return false;
-
-      // Материал открывается ключом только если выполнены его условия (допрос, осмотр, дедукция...)
-      if (!isConditionMet(doc.unlockCondition, state)) {
-        blockedByCondition += 1;
-        return false;
-      }
-      return true;
-    });
-
-    if (newlyUnlocked.length > 0) {
-      const newIds = newlyUnlocked.map((d) => d.id);
-      engine.unlockDocuments(newIds);
-
-      // Автоматически открываем первый разблокированный документ
-      setSelectedItemId(newlyUnlocked[0].id);
-
+    const matches = allDocuments.filter(doc =>
+      normalize(doc.id) === query || doc.search_tags?.some(tag => normalize(tag) === query) ||
+      normalize(doc.title).split(/[^а-яa-z0-9]+/).includes(query) || normalize(doc.title) === query
+    );
+    const fresh = matches.filter(d => !isDocUnlocked(d.id) && isConditionMet(d.unlockCondition, state));
+    const target = fresh[0] ?? matches.find(d => isDocUnlocked(d.id));
+    if (!target) {
       setUnlockFeedback({
-        message: `[ДОСТУП РАЗРЕШЕН]: Разблокировано материалов: ${newlyUnlocked.length} (${newlyUnlocked.map((d) => d.title).join(', ')})`,
-        type: 'success',
+        message: matches.length ? 'Нужны дополнительные улики. Проверьте допросы и карту.' : 'Совпадений нет. Попробуйте фамилию, предмет или название места.',
+        type: 'info',
       });
-      setKeyInput('');
-    } else {
-      // Проверяем, возможно этот материал уже был открыт ранее
-      const alreadyOpen = allDocuments.find((d) => {
-        const matchesTag = d.search_tags?.some((t) => t.toLowerCase() === query);
-        return (matchesTag || d.title.toLowerCase().includes(query)) && isDocUnlocked(d.id);
-      });
-
-      if (blockedByCondition > 0 && !alreadyOpen) {
-        setUnlockFeedback({
-          message: '[ДОСТУП ОГРАНИЧЕН]: Идентификатор распознан, но для доступа нужно продолжить расследование: допросы, осмотр мест, сопоставление улик.',
-          type: 'info',
-        });
-        return;
-      }
-
-      if (alreadyOpen) {
-        setSelectedItemId(alreadyOpen.id);
-        setUnlockFeedback({
-          message: `[СВЕДЕНИЯ В АРХИВЕ]: Материал «${alreadyOpen.title}» уже разблокирован и открыт на столе.`,
-          type: 'info',
-        });
-        setKeyInput('');
-      } else {
-        setUnlockFeedback({
-          message: `[ОТКАЗ В ДОСТУПЕ]: Идентификатор «${keyInput}» не найден в заблокированных реестрах.`,
-          type: 'error',
-        });
-      }
+      return;
     }
-  };
-
-  // Клик по заблокированному материалу
-  const handleLockedItemClick = (item: CaseMaterial) => {
-    setUnlockFeedback({
-      message: isConditionMet(item.unlockCondition, state)
-        ? 'Введите ключевое слово из материалов дела в консоль.'
-        : 'Продолжайте расследование. Для доступа к этому материалу одного ключевого слова недостаточно.',
-      type: 'error',
-    });
-    if (unlockInputRef.current) {
-      unlockInputRef.current.focus();
+    if (fresh.length) {
+      engine.unlockDocuments(fresh.map(d => d.id));
+      setCollapsed(prev => prev.filter(name => !fresh.some(d =>
+        (name === 'Планы' && d.kind === 'map') || (name === 'Фотографии' && d.kind === 'photo') ||
+        (name === 'Документы' && d.kind === 'document')
+      )));
     }
+    setSelectedItemId(target.id);
+    setKeyInput('');
+    setUnlockFeedback(fresh.length > 1 ? {
+      message: `Новых материалов — ${fresh.length}. Неизученные отмечены точкой.`,
+      type: 'success',
+    } : null);
   };
 
   // Клик по интерактивной точке (hotspot) на фото
@@ -497,15 +412,17 @@ export default function CaseInvestigationLayout({
       const targetId = hotspot.resultEvidenceId;
       if (!isDocUnlocked(targetId)) {
         setUnlockFeedback({
-          message: `[УЛИКА ОБНАРУЖЕНА]: При детальном осмотре обнаружен новый материал «${allDocuments.find(d => d.id === targetId)?.title}»!`,
+          message: 'Новая улика добавлена в материалы дела.',
           type: 'success',
         });
       }
+      photoReturn.current = selectedItemId;
       setSelectedItemId(targetId);
       return;
     }
 
     if (hotspot.targetPhotoId) {
+      photoReturn.current = selectedItemId;
       setSelectedItemId(hotspot.targetPhotoId);
       return;
     }
@@ -556,9 +473,31 @@ export default function CaseInvestigationLayout({
       setActiveInterviewId('I03');
       setActivePanel('interviews');
     } else if (state.solvedQuestions.includes('Q01') && !deductionConfirmed) {
-      document.getElementById('synthesis')?.scrollIntoView({ block: 'center' });
+      setSynthesisOpen(true);
     } else setActivePanel('terminal');
   };
+
+  const closePhoto = () => {
+    const id = photoReturn.current === selectedItemId ? firstId : photoReturn.current;
+    photoReturn.current = firstId;
+    setSelectedItemId(id);
+    setUnlockFeedback(null);
+  };
+  const isOverlay = !!(activePanel || activeHotspotModal || isCompareModalOpen || isInspectModalOpen || isHintModalOpen);
+  useEscape(!isTimerExpired && !isFinaleActive && !synthesisOpen && (isOverlay || currentItem.kind === 'photo'), () => {
+    if (activeHotspotModal) setActiveHotspotModal(null);
+    else if (isInspectModalOpen) setIsInspectModalOpen(false);
+    else if (isCompareModalOpen) setIsCompareModalOpen(false);
+    else if (isHintModalOpen) setIsHintModalOpen(false);
+    else if (activePanel) setActivePanel(null);
+    else closePhoto();
+  });
+  useEffect(() => {
+    if (!(isOverlay || synthesisOpen || isTimerExpired || isFinaleActive)) return;
+    const old = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = old; };
+  }, [isOverlay, synthesisOpen, isTimerExpired, isFinaleActive]);
 
   if (!caseFile.documents.length) return <div className="p-8 text-primary">Материалы готовятся к публикации. <Link href="/">Вернуться в архив</Link></div>;
   if (!isLoaded) return <div className="p-8 font-mono text-primary">Загрузка материалов дела…</div>;
@@ -615,10 +554,12 @@ export default function CaseInvestigationLayout({
               <span className="text-[13px] font-semibold uppercase tracking-[0.08em] text-zinc-100 leading-tight">
                 АРХИВ БЕЛМОНДА
               </span>
-              <span className="hidden sm:block text-[11px] text-zinc-400 font-normal leading-tight">
-                Отдел внутренних расследований
+              <span className="text-[11px] text-zinc-400 font-normal leading-tight">
+                <span className="xl:hidden">{caseFile.title}</span>
+                <span className="hidden xl:inline">Отдел внутренних расследований</span>
               </span>
             </div>
+            <span className="hidden min-[365px]:block min-[420px]:hidden font-display text-sm">{caseFile.title}</span>
           </Link>
         </div>
 
@@ -681,13 +622,13 @@ export default function CaseInvestigationLayout({
           <button
             type="button"
             onClick={handleResetProgress}
-            title="Сбросить прогресс к началу (1/Всего)"
+            title="Начать дело заново"
             className="text-zinc-400 hover:text-amber-400 transition-colors p-1.5 rounded-sm hover:bg-[#181c24] flex items-center gap-1"
           >
             <RotateCcw className="size-3.5" />
           </button>
 
-          <button type="button" aria-label="Подсказка" className="p-1.5 text-[#c5a059] lg:hidden" onClick={() => setIsHintModalOpen(true)}>
+          <button type="button" aria-label="Подсказка" title="Подсказка" className="p-1.5 text-[#c5a059]" onClick={() => setIsHintModalOpen(true)}>
             <Lightbulb className="size-4" />
           </button>
           {process.env.NEXT_PUBLIC_CASE_MUSIC === 'true' && <BackgroundMusic />}
@@ -722,565 +663,99 @@ export default function CaseInvestigationLayout({
       {/* ОСНОВНОЙ КОНТЕНТ: СЕТКА ИЗ 3 ПАНЕЛЕЙ (GRID LAYOUT)        */}
       {/* ======================================================== */}
       <div
-        className={`flex-1 p-3 pb-20 lg:pb-4 sm:p-4 sm:pb-20 grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)_280px] xl:grid-cols-[275px_minmax(0,1fr)_295px] gap-3.5 max-w-[1720px] mx-auto w-full transition-all duration-300 ${
+        className={`flex-1 p-3 pb-20 lg:pb-4 sm:p-4 sm:pb-20 grid grid-cols-1 lg:grid-cols-[224px_minmax(0,1fr)_244px] xl:grid-cols-[252px_minmax(0,1fr)_280px] gap-3 items-start max-w-[1720px] mx-auto w-full transition-all duration-300 ${
           isTimerExpired ? 'filter blur-[2px] pointer-events-none select-none opacity-40' : ''
         }`}
       >
-        {/* ====================================================== */}
-        {/* ЛЕВАЯ ПАНЕЛЬ: "МАТЕРИАЛЫ ДЕЛА"                         */}
-        {/* ====================================================== */}
-        <aside className="flex flex-col justify-between bg-[#101319] border border-[#1e232d] rounded-sm p-3.5 min-w-0 lg:min-h-[720px]">
-          <div className="space-y-3.5">
-            {/* Заголовок панели */}
-            <div className="flex items-center justify-between pb-1">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
-                МАТЕРИАЛЫ ДЕЛА
-              </h2>
-            </div>
-
-            {/* Подкатегория "НОВЫЕ МАТЕРИАЛЫ (X)" */}
-            {isNewBannerVisible && newMaterials.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="bg-[#141820] border border-[#1e232d] px-2.5 py-1.5 rounded-sm flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="size-1.5 rounded-full bg-[#c5a059] shadow-[0_0_6px_#c5a059]" />
-                    <span className="text-[11px] text-zinc-200 font-medium tracking-wide">
-                      НОВЫЕ МАТЕРИАЛЫ ({newMaterials.length})
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsNewBannerVisible(false)}
-                    className="text-zinc-500 hover:text-zinc-300 text-xs transition-colors"
-                    title="Скрыть оповещение"
-                  >
-                    ✕
-                  </button>
-                </div>
-
-                <div className="space-y-1 pl-1">
-                  {newMaterials.map((mat) => {
-                    const isSelected = selectedItemId === mat.id;
-                    return (
-                      <button
-                        key={mat.id}
-                        type="button"
-                        onClick={() => setSelectedItemId(mat.id)}
-                        className={`w-full flex items-center gap-2 p-1.5 rounded-sm transition-all text-left ${
-                          isSelected
-                            ? 'bg-[#161a22] border border-[#c5a059]/40 shadow-sm'
-                            : 'bg-transparent border border-transparent hover:bg-[#141720] hover:border-[#1e232d]'
-                        }`}
-                      >
-                        {mat.mediaUrl || mat.image_asset || mat.content?.startsWith?.('/images') ? (
-                          <img
-                            src={mat.mediaUrl || mat.image_asset || mat.content}
-                            alt=""
-                            className="w-10 h-7 object-cover rounded-xs border border-[#1e232d] shrink-0"
-                          />
-                        ) : (
-                          <div className="w-10 h-7 bg-[#0b0d11] border border-[#1e232d] rounded-xs flex items-center justify-center shrink-0">
-                            <FileText className="size-3 text-zinc-400" />
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[11px] font-medium text-zinc-200 truncate leading-snug">
-                            {mat.title.replace(/^Фото:\s*|Макро-фото:\s*/i, '')}
-                          </div>
-                          <span className="inline-block mt-0.5 border border-[#c5a059]/70 text-[#c5a059] bg-[#c5a059]/10 text-[8px] px-1 py-0 uppercase font-mono font-semibold rounded-xs">
-                            НОВОЕ
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Категории с иконками, счетчиками и стрелочками */}
-            <div className="space-y-1 text-xs">
-              {/* 1. ДОКУМЕНТЫ */}
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setIsDocsOpen(!isDocsOpen)}
-                  className="w-full flex items-center justify-between px-2.5 py-2 text-zinc-300 hover:text-white hover:bg-[#161a22] rounded-sm transition-colors group"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <FileText className="size-4 text-zinc-400 group-hover:text-zinc-200" />
-                    <span>Документы</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-zinc-500">
-                    <span className="font-mono text-xs">{docsList.length}</span>
-                    {isDocsOpen ? (
-                      <ChevronUp className="size-3 text-zinc-400" />
-                    ) : (
-                      <ChevronDown className="size-3 text-zinc-600" />
-                    )}
-                  </div>
-                </button>
-
-                {isDocsOpen && (
-                  <div className="mt-1 space-y-1 pl-1">
-                    {docsList.map((doc) => {
-                      const unlocked = isDocUnlocked(doc.id);
-                      const isSelected = selectedItemId === doc.id;
-
-                      return (
-                        <button
-                          key={doc.id}
-                          type="button"
-                          onClick={() => {
-                            if (unlocked) {
-                              setSelectedItemId(doc.id);
-                            } else {
-                              handleLockedItemClick(doc);
-                            }
-                          }}
-                          className={`w-full flex items-center justify-between p-2 rounded-sm transition-all text-left ${
-                            isSelected
-                              ? 'bg-[#161a22] border border-[#c5a059]/40 text-white'
-                              : unlocked
-                              ? 'text-zinc-300 hover:bg-[#141720] hover:text-white border border-transparent'
-                              : 'text-zinc-600 hover:text-zinc-400 hover:bg-[#12141a] border border-transparent'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            {unlocked ? (
-                              <FileText className="size-3.5 text-[#c5a059] shrink-0" />
-                            ) : (
-                              <Lock className="size-3.5 text-zinc-600 shrink-0" />
-                            )}
-                            <span className="text-[11px] truncate">
-                              {unlocked ? doc.title : 'Заблокировано'}
-                            </span>
-                          </div>
-                          {!unlocked && (
-                            <span className="text-[9px] font-mono text-zinc-600 border border-zinc-800 px-1 py-0.2 rounded-xs uppercase">
-                              КЛЮЧ
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* 2. ФОТОГРАФИИ */}
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setIsPhotosOpen(!isPhotosOpen)}
-                  className="w-full flex items-center justify-between px-2.5 py-2 text-zinc-200 hover:bg-[#161a22] rounded-sm transition-colors group"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <ImageIcon className="size-4 text-zinc-400 group-hover:text-zinc-200" />
-                    <span>Фотографии</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-zinc-500">
-                    <span className="font-mono text-xs">{photosList.length}</span>
-                    {isPhotosOpen ? (
-                      <ChevronUp className="size-3 text-zinc-400" />
-                    ) : (
-                      <ChevronDown className="size-3 text-zinc-600" />
-                    )}
-                  </div>
-                </button>
-
-                {isPhotosOpen && (
-                  <div className="mt-1 space-y-1 pl-1">
-                    {photosList.map((photo) => {
-                      const unlocked = isDocUnlocked(photo.id);
-                      const isSelected = selectedItemId === photo.id;
-                      const photoUrl = photo.mediaUrl || photo.image_asset || photo.content;
-
-                      return (
-                        <button
-                          key={photo.id}
-                          type="button"
-                          onClick={() => {
-                            if (unlocked) {
-                              setSelectedItemId(photo.id);
-                            } else {
-                              handleLockedItemClick(photo);
-                            }
-                          }}
-                          className={`w-full flex items-center gap-2.5 p-1.5 rounded-sm transition-all text-left ${
-                            isSelected
-                              ? 'bg-[#161a22] border border-[#c5a059]/40 shadow-sm'
-                              : unlocked
-                              ? 'bg-transparent border border-transparent hover:bg-[#141720] hover:border-[#1e232d]'
-                              : 'opacity-55 hover:opacity-80 bg-transparent border border-transparent'
-                          }`}
-                        >
-                          <div className="relative w-12 h-9 rounded-xs overflow-hidden border border-[#1e232d] shrink-0 bg-[#0b0d11]">
-                            {photoUrl ? (
-                              <img
-                                src={photoUrl}
-                                alt=""
-                                className={`w-full h-full object-cover ${!unlocked ? 'blur-xs grayscale brightness-40' : ''}`}
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center">
-                                <ImageIcon className="size-3 text-zinc-600" />
-                              </div>
-                            )}
-                            {!unlocked && (
-                              <div className="absolute inset-0 bg-black/70 flex items-center justify-center">
-                                <Lock className="size-3 text-zinc-400" />
-                              </div>
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-[11px] font-medium text-zinc-200 truncate leading-snug">
-                              {unlocked ? photo.title.replace(/^Фото:\s*|Макро-фото:\s*/i, '') : 'Заблокировано'}
-                            </div>
-                            {unlocked ? (
-                              <span className="inline-block mt-0.5 border border-[#c5a059]/70 text-[#c5a059] bg-[#c5a059]/10 text-[8px] px-1 py-0 uppercase font-mono font-semibold rounded-xs">
-                                ДОСТУПНО
-                              </span>
-                            ) : (
-                              <span className="inline-block mt-0.5 text-zinc-600 text-[8px] font-mono">
-                                ТРЕБУЕТСЯ КЛЮЧ
-                              </span>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* 3. ЗВОНКИ */}
-              <div>
-                <button
-                  type="button"
-                  disabled={allCalls.length === 0}
-                  onClick={() => setIsCallsOpen(!isCallsOpen)}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-sm transition-colors group ${
-                    allCalls.length === 0
-                      ? 'text-zinc-600 cursor-not-allowed opacity-50'
-                      : 'text-zinc-300 hover:text-white hover:bg-[#161a22]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Phone className="size-4 text-zinc-400 group-hover:text-zinc-200" />
-                    <span>Звонки</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-zinc-500">
-                    <span className="font-mono text-xs">{allCalls.length}</span>
-                    {isCallsOpen ? (
-                      <ChevronUp className="size-3 text-zinc-400" />
-                    ) : (
-                      <ChevronRight className="size-3 text-zinc-600 group-hover:text-zinc-400" />
-                    )}
-                  </div>
-                </button>
-
-                {isCallsOpen && allCalls.length > 0 && (
-                  <div className="mt-1 space-y-1 pl-1">
-                    {allCalls.map((call) => {
-                      const isSelected = selectedItemId === call.id;
-                      return (
-                        <button
-                          key={call.id}
-                          type="button"
-                          onClick={() => setSelectedItemId(call.id)}
-                          className={`w-full flex items-center justify-between p-2 rounded-sm text-left transition-all ${
-                            isSelected
-                              ? 'bg-[#161a22] border border-[#c5a059]/40 text-white'
-                              : 'text-zinc-300 hover:bg-[#141720] hover:text-white'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="text-[11px] font-medium truncate">{call.title}</div>
-                            <div className="text-[10px] text-zinc-500 font-mono">{call.duration}</div>
-                          </div>
-                          <ChevronRight className="size-3 text-zinc-600 shrink-0" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* 4. ЛЮДИ */}
-              <button
-                type="button"
-                onClick={() => setActiveTab('people')}
-                className="w-full flex items-center justify-between px-2.5 py-2 text-zinc-300 hover:text-white hover:bg-[#161a22] rounded-sm transition-colors group"
-              >
-                <div className="flex items-center gap-2.5">
-                  <User className="size-4 text-zinc-400 group-hover:text-zinc-200" />
-                  <span>Люди</span>
-                </div>
-                <div className="flex items-center gap-1.5 text-zinc-500">
-                  <span className="font-mono text-xs">{allPeople.length}</span>
-                  <ChevronRight className="size-3 text-zinc-600 group-hover:text-zinc-400" />
-                </div>
+        <aside id="materials" className="case-side scroll-mt-16">
+          <div className="flex items-center justify-between px-3 pb-3">
+            <h2 className="font-display text-lg uppercase tracking-wide">Материалы дела</h2>
+            <span className="font-mono text-xs text-primary">{deductionCandidates.length} / {allDocuments.length}</span>
+          </div>
+          <button type="button" className="case-group" aria-label="Люди" aria-expanded={peopleOpen} aria-controls="people-list" onClick={() => setPeopleOpen(v => !v)}>
+            <User size={16}/><span>Люди</span><small>{knownPeople.length}</small>{peopleOpen ? <ChevronUp size={14}/> : <ChevronDown size={14}/>}
+          </button>
+          <div id="people-list" hidden={!peopleOpen}>
+            {knownPeople.map(p => <button type="button" key={p.id} className="case-row" aria-pressed={p.id === activeCharacter?.id && activeTab === 'people'}
+              onClick={() => showPerson(p.id)}>{p.name}<ChevronRight className="ml-auto shrink-0" size={14}/></button>)}
+          </div>
+          {[
+            {name:'Документы', icon:FileText, items:docsList},
+            {name:'Фотографии', icon:ImageIcon, items:photosList},
+            {name:'Звонки', icon:Phone, items:allCalls},
+            {name:'Планы', icon:MapPin, items:mapsList},
+          ].map(({name, icon:Icon, items}) => {
+            const open = !collapsed.includes(name);
+            const shown = items.filter(mat => mat.kind === 'call' || isDocUnlocked(mat.id));
+            return <div key={name}>
+              <button type="button" className="case-group" aria-expanded={open} onClick={() => setCollapsed(open ? [...collapsed,name] : collapsed.filter(n => n !== name))}>
+                <Icon size={16}/><span>{name}</span><small>{shown.length}/{items.length}</small>{open ? <ChevronUp size={14}/> : <ChevronDown size={14}/>}
               </button>
-
-              {/* 5. КАРТА */}
-              <div>
-                <button
-                  type="button"
-                  disabled={mapsList.length === 0}
-                  onClick={() => setIsMapsOpen(!isMapsOpen)}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-sm transition-colors group ${
-                    mapsList.length === 0
-                      ? 'text-zinc-600 cursor-not-allowed opacity-50'
-                      : 'text-zinc-300 hover:text-white hover:bg-[#161a22]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <MapPin className="size-4 text-zinc-400 group-hover:text-zinc-200" />
-                    <span>Карта</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-zinc-500">
-                    <span className="font-mono text-xs">{mapsList.length}</span>
-                    {isMapsOpen ? (
-                      <ChevronUp className="size-3 text-zinc-400" />
-                    ) : (
-                      <ChevronRight className="size-3 text-zinc-600 group-hover:text-zinc-400" />
-                    )}
-                  </div>
+              {open && (shown.length ? shown.map(mat => (
+                <button type="button" key={mat.id} className="case-row" title={mat.title}
+                  aria-pressed={currentItem.id === mat.id} onClick={() => { setUnlockFeedback(null); setSelectedItemId(mat.id); }}>
+                  {mat.kind === 'photo' ? <img src={mat.mediaUrl || mat.image_asset || mat.content} alt="" className="h-8 w-11 shrink-0 object-cover"/>
+                    : <span className="text-[11px] font-mono text-zinc-400">{mat.id.length <= 6 ? mat.id : 'ОВР'}</span>}
+                  <span>{mat.title.replace(/^(?:Макро-фото|Фото|Звонок): /, '')}</span>
+                  {!state.viewedEvidence.includes(mat.id) && <span className="ml-auto size-1.5 shrink-0 rounded-full bg-primary" title="Не изучено"/>}
                 </button>
-
-                {isMapsOpen && mapsList.length > 0 && (
-                  <div className="mt-1 space-y-1 pl-1">
-                    {mapsList.map((mapItem) => {
-                      const isSelected = selectedItemId === mapItem.id;
-                      return (
-                        <button
-                          key={mapItem.id}
-                          type="button"
-                          onClick={() => mapItem.id === 'MAP-01' ? setActivePanel('map') : setSelectedItemId(mapItem.id)}
-                          className={`w-full flex items-center justify-between p-2 rounded-sm text-left transition-all ${
-                            isSelected
-                              ? 'bg-[#161a22] border border-[#c5a059]/40 text-white'
-                              : 'text-zinc-300 hover:bg-[#141720] hover:text-white'
-                          }`}
-                        >
-                          <span className="text-[11px] truncate">{mapItem.title}</span>
-                          <ChevronRight className="size-3 text-zinc-600 shrink-0" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
+              )) : <p className="px-3 py-2 text-sm text-zinc-400">Пока нет материалов</p>)}
+            </div>;
+          })}
+          <button className="lg:hidden px-3 pt-3 text-sm text-primary" onClick={() => scrollTo('desk')}>↑ К расследованию</button>
+          <div className="mt-3 px-3 text-xs leading-relaxed text-zinc-400">
+            Золотая точка отмечает новые материалы. Ищите по фамилии, месту или предмету.
           </div>
         </aside>
 
-        {/* ====================================================== */}
-        {/* ЦЕНТРАЛЬНАЯ ПАНЕЛЬ: ПРОСМОТРЩИК И КОНСОЛЬ РАЗБЛОКИРОВКИ */}
-        {/* ====================================================== */}
-        <section className="flex flex-col gap-3 min-w-0 order-first lg:order-none">
-          {/* Шапка дела */}
-          <div className="bg-[#101319] border border-[#1e232d] rounded-sm p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-            <div className="min-w-0 flex-1">
-              <div className="text-[11px] font-mono tracking-widest text-[#c5a059] uppercase font-semibold">
-                {caseFile?.number || 'ДЕЛО №001'}
+        <section id="desk" className="scroll-mt-16 flex flex-col gap-2.5 min-w-0 order-first lg:order-none">
+          <div className="case-brief flex items-center gap-3 border-l-2 border-[#c5a059] px-3 py-2.5">
+            <div className="flex-1">
+              <div className="flex items-center gap-2 text-xs uppercase font-display tracking-widest text-[#dfbc7a]">
+                <Crosshair size={14}/> Текущая задача
               </div>
-              <h1 className="text-2xl font-bold uppercase tracking-wider text-white mt-0.5">
-                {caseFile?.title || 'КОМНАТА 12'}
-              </h1>
-              <p className="text-xs text-zinc-400 mt-1 max-w-lg leading-relaxed">
-                {caseFile?.summary ||
-                  'Клара Вэнс обнаружена мёртвой в номере 12 гостиницы Pinecrest. Обстоятельства смерти устанавливаются.'}
-              </p>
+              <p className="mt-1 leading-snug text-[15px] text-zinc-100">{objective}</p>
             </div>
-
-            {/* Блок "ТЕКУЩАЯ ЗАДАЧА" */}
-            <div className="xl:max-w-[42%] flex flex-col items-start xl:items-end text-left xl:text-right shrink-0">
-              <div className="flex items-center gap-1.5 text-[#c5a059] text-xs font-semibold uppercase tracking-wider">
-                <Crosshair className="size-3.5" />
-                <span>ТЕКУЩАЯ ЗАДАЧА</span>
-              </div>
-              <p className="text-[11px] text-zinc-300 mt-1 leading-snug">
-                {objective}
-              </p>
-              <button
-                type="button"
-                onClick={goToObjective}
-                className="mt-2.5 bg-[#c5a059] hover:bg-[#d4af66] text-[#0e1015] font-semibold text-xs tracking-wider uppercase px-4 py-2 rounded-sm transition-colors flex items-center gap-1.5 shadow-sm active:scale-98"
-              >
-                <span>ПЕРЕЙТИ</span>
-                <ArrowRight className="size-3.5" />
-              </button>
-            </div>
+            <button type="button" onClick={goToObjective} className="flex items-center gap-1 p-2 text-sm text-primary hover:text-white" aria-label="Перейти к задаче">
+              <span className="hidden sm:block">Перейти</span><ArrowRight size={17}/>
+            </button>
           </div>
-
-          {/* ПАНЕЛЬ ДЕДУКЦИИ И СОПОСТАВЛЕНИЯ УЛИК ОВР (ТРИГГЕР ФИНАЛА) */}
-          <div id="synthesis" className="bg-[#12151c] border border-[#1e232d] rounded-sm p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="size-4 text-[#c5a059]" />
-                <span className="text-xs font-mono font-semibold uppercase tracking-wider text-zinc-200">
-                  СИНТЕЗ УЛИК // ПОВТОРЯЮЩИЕСЯ ПРИЗНАКИ
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] font-mono">
-              {[0, 1, 2].map((slot) => (
-                <label
-                  key={slot}
-                  className={`p-2 rounded-xs border flex flex-col gap-1 transition-colors ${
-                    deductionConfirmed
-                      ? 'border-emerald-500/50 bg-emerald-950/20 text-emerald-300'
-                      : 'border-[#1e232d] bg-[#0c0e12] text-zinc-500'
-                  }`}
-                >
-                  <span className="text-[10px] uppercase tracking-wider">Признак {slot + 1}</span>
-                  <select
-                    value={deductionPicks[slot]}
-                    disabled={deductionConfirmed || isFinaleActive}
-                    onChange={(e) => {
-                      const next = [...deductionPicks];
-                      next[slot] = e.target.value;
-                      engine.setDeductionPicks(next);
-                      setDeductionMessage(null);
-                    }}
-                    className="w-full bg-[#0b0d11] border border-[#1e232d] text-zinc-200 text-[11px] rounded-xs px-1.5 py-1 focus:outline-none focus:border-[#c5a059] disabled:opacity-70"
-                  >
-                    <option value="">— выберите материал —</option>
-                    {deductionCandidates.map((d) => (
-                      <option
-                        key={d.id}
-                        value={d.id}
-                        disabled={deductionPicks.some((id, i) => i !== slot && id === d.id)}
-                      >
-                        {d.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
-
-            {/* Состояние готовности дедукции */}
-            {deductionConfirmed && !isFinaleActive ? (
-              <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[#1e232d] animate-in fade-in">
-                <span className="text-[11px] font-mono text-[#c5a059] flex items-center gap-1.5">
-                  <Sparkles className="size-3.5 text-[#c5a059]" />
-                  <span>Три признака зафиксированы. Проверьте в терминале, встречались ли они в других делах.</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setActivePanel('terminal')}
-                  className="w-full sm:w-auto px-4 py-2 bg-[#c5a059] hover:bg-[#d4af66] text-[#0e1015] font-mono font-bold text-xs uppercase tracking-wider rounded-xs transition-all shadow-[0_0_15px_rgba(197,160,89,0.3)] active:scale-98 flex items-center justify-center gap-2 shrink-0"
-                >
-                  <Sparkles className="size-3.5" />
-                  <span>ОТКРЫТЬ АРХИВ</span>
-                </button>
-              </div>
-            ) : (
-              <div className="text-[10px] font-mono text-zinc-500 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span>
-                  {deductionMessage ??
-                    'Выберите три материала дела, которые указывают на один и тот же почерк преступника.'}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleCheckDeduction}
-                  disabled={isFinaleActive}
-                  className="px-3 py-1.5 border border-[#c5a059]/50 text-[#c5a059] hover:bg-[#c5a059]/10 uppercase tracking-wider rounded-xs transition-colors shrink-0 disabled:opacity-50"
-                >
-                  ПРОВЕРИТЬ СВЯЗЬ
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* КОНСОЛЬ РАЗБЛОКИРОВКИ МАТЕРИАЛОВ (ВСТРОЕННАЯ МЕХАНИКА ВВОДА КЛЮЧЕЙ) */}
-          <div className="bg-[#101319] border border-[#1e232d] rounded-sm p-3 space-y-2">
-            <div className="flex items-center justify-between text-[11px] font-mono text-[#c5a059] uppercase tracking-wider">
-              <span className="flex items-center gap-1.5 font-semibold">
-                <Terminal className="size-3.5 text-[#c5a059]" />
-                <span>КОНСОЛЬ РАЗБЛОКИРОВКИ МАТЕРИАЛОВ ОВР</span>
-              </span>
-            </div>
-
-            <form onSubmit={handleUnlockKey} className="flex flex-col sm:flex-row gap-2">
-              <div className="relative flex-1">
-                <Lock className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-zinc-500" />
-                <input
-                  ref={unlockInputRef}
-                  type="text"
-                  value={keyInput}
-                  onChange={(e) => {
-                    setKeyInput(e.target.value);
-                    if (unlockFeedback) setUnlockFeedback(null);
-                  }}
-                  placeholder="ВВЕДИТЕ ТЕГ"
-                  className="w-full bg-[#0b0d11] border border-[#1e232d] pl-8 pr-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 rounded-sm font-mono focus:outline-none focus:border-[#c5a059] uppercase tracking-wide transition-colors"
-                />
-              </div>
-              <button
-                type="submit"
-                className="bg-[#c5a059] hover:bg-[#d4af66] text-[#0e1015] font-semibold text-xs tracking-wider uppercase px-4 py-1.5 rounded-sm transition-colors shrink-0 shadow-sm flex items-center justify-center gap-1.5 active:scale-98"
-              >
-                <span>ПРИМЕНИТЬ / РАЗБЛОКИРОВАТЬ</span>
-                <ArrowRight className="size-3.5" />
-              </button>
+          <div className="flex flex-wrap items-stretch gap-2">
+            <form onSubmit={handleUnlockKey} className="flex flex-auto items-center bg-[#0a0d12] border border-white/15 focus-within:border-primary">
+              <Search size={16} className="mx-3 shrink-0 text-zinc-400"/>
+              <input ref={unlockInputRef} type="text" autoComplete="off" maxLength={90} aria-label="Поиск по материалам и людям"
+                value={keyInput} onChange={e => { setKeyInput(e.target.value); setUnlockFeedback(null); }}
+                placeholder="ВВЕДИТЕ ТЕГ" className="min-w-0 w-24 flex-1 bg-transparent py-2 text-base outline-none placeholder:text-xs placeholder:tracking-wider placeholder:text-zinc-400"/>
+              <button type="submit" className="bg-[#ceab6b] self-stretch px-4 font-display uppercase tracking-wide text-sm text-black hover:bg-[#e8c07b]">Найти</button>
             </form>
-
-            {/* Сообщение обратной связи */}
-            {unlockFeedback && (
-              <div
-                className={`p-2.5 text-xs font-mono rounded-sm border flex items-center justify-between gap-2 animate-in fade-in ${
-                  unlockFeedback.type === 'success'
-                    ? 'border-emerald-500/70 bg-emerald-950/40 text-emerald-300'
-                    : unlockFeedback.type === 'info'
-                    ? 'border-blue-500/70 bg-blue-950/40 text-blue-300'
-                    : 'border-red-500/70 bg-red-950/40 text-red-300'
-                }`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  {unlockFeedback.type === 'success' ? (
-                    <CheckCircle2 className="size-4 text-emerald-400 shrink-0" />
-                  ) : unlockFeedback.type === 'info' ? (
-                    <AlertCircle className="size-4 text-blue-400 shrink-0" />
-                  ) : (
-                    <Lock className="size-4 text-red-400 shrink-0" />
-                  )}
-                  <span className="break-words">{unlockFeedback.message}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setUnlockFeedback(null)}
-                  className="text-zinc-400 hover:text-white text-xs px-1"
-                >
-                  ✕
-                </button>
-              </div>
-            )}
+            <button id="synthesis" type="button" onClick={() => deductionConfirmed ? setActivePanel('terminal') : setSynthesisOpen(true)}
+              className="flex items-center justify-center gap-2 border border-[#c5a059]/50 px-3 py-2 font-display tracking-wide text-sm text-primary hover:bg-primary/10">
+              <Sparkles size={15}/>{deductionConfirmed ? 'ОТКРЫТЬ АРХИВ' : <>СИНТЕЗ УЛИК <span className="font-mono">{deductionPicks.filter(Boolean).length}/3</span></>}
+            </button>
+            <button type="button" className="lg:hidden flex-1 text-sm text-zinc-300" onClick={() => scrollTo('materials')}>Материалы</button>
+            <button type="button" className="lg:hidden text-sm text-zinc-300" onClick={() => {setActiveTab('people');scrollTo('dossier');}}>Досье</button>
           </div>
-
+          {unlockFeedback && <div role="status" className="flex items-center justify-between gap-2 px-1 text-sm text-zinc-300">
+            <span>{unlockFeedback.message}</span>
+            <button type="button" aria-label="Скрыть сообщение" onClick={() => setUnlockFeedback(null)}><X size={14}/></button>
+          </div>}
           {/* ЦЕНТРАЛЬНЫЙ ПРОСМОТРЩИК УЛИК */}
           <div id="case-viewer" className="scroll-mt-16 bg-[#0b0d11] border border-[#1e232d] rounded-sm overflow-hidden flex flex-col">
-            {/* Заголовок вьювера */}
-            <div className="px-3.5 py-2 border-b border-[#1e232d] bg-[#12151c] flex items-center justify-between text-xs font-mono text-zinc-300">
-              <div className="flex items-center gap-2">
-                <span className="text-[#c5a059] font-bold">{currentItem.title}</span>
-              </div>
-              <span className="text-zinc-500 uppercase text-[10px] shrink-0">
-                {currentItem.kind === 'photo' ? 'ФОТОСНИМОК' : currentItem.kind === 'call' ? 'БИЛЛИНГ' : currentItem.kind === 'map' ? 'КАРТА' : 'ДОКУМЕНТ'}
-              </span>
+            <div className="px-3.5 py-2.5 border-b border-white/10 bg-[#171c24] flex items-center gap-3 justify-between">
+              <h2 className="font-display text-base tracking-wide">{currentItem.title}</h2>
+              {currentItem.kind === 'photo' ?
+                <button type="button" className="flex items-center shrink-0 gap-1.5 text-zinc-300 hover:text-primary" aria-label="Закрыть фотографию" onClick={closePhoto}>
+                  <kbd className="hidden sm:block border border-white/20 rounded-sm px-1 text-xs">Esc</kbd><X size={18}/>
+                </button>
+                : <span className="font-mono text-xs text-primary">{currentItem.id.length <= 6 ? currentItem.id : 'ОВР'}</span>}
             </div>
-
             {/* Область отображения: ФОТОГРАФИЯ, ДОКУМЕНТ или ЗВОНОК */}
             {currentItem.kind === 'photo' ? (
-              <div className="relative w-full bg-black select-none overflow-hidden">
+              <div className="case-photo relative self-center max-w-full bg-black select-none overflow-hidden">
                 <img
                   src={currentItem.mediaUrl || currentItem.image_asset || currentItem.content || '/images/case-001/room_overview.jpg'}
                   alt={currentItem.title}
-                  className="block w-full h-auto brightness-95"
+                  className="block max-h-[max(300px,calc(100dvh_-_345px))] w-auto h-auto brightness-95 cursor-zoom-in" onClick={() => setIsInspectModalOpen(true)}
                 />
 
                 {/* Интерактивные точки-метки (если есть у фото) */}
@@ -1307,59 +782,19 @@ export default function CaseInvestigationLayout({
                   );
                 })}
               </div>
-            ) : currentItem.kind === 'document' ? (
-              <div className="p-4 sm:p-6 bg-[#0e1015] min-h-[380px] sm:min-h-[460px] flex flex-col justify-between">
-                {/* Скан документа (если есть) или архивный лист */}
-                <div className="space-y-4">
-                  {(currentItem.mediaUrl || currentItem.image_asset) && (
-                    <div className="max-h-60 overflow-hidden border border-[#1e232d] rounded-sm bg-black/40 flex items-center justify-center">
-                      <img
-                        src={currentItem.mediaUrl || currentItem.image_asset}
-                        alt=""
-                        className="max-h-60 w-auto object-contain cursor-pointer hover:scale-102 transition-transform"
-                        onClick={() => setIsInspectModalOpen(true)}
-                        title="Нажмите для полного осмотра"
-                      />
-                    </div>
-                  )}
-
-                  {/* Текстовое содержимое документа */}
-                  <div className="bg-[#12151c] border border-[#1e232d] p-4 rounded-sm font-mono text-xs text-zinc-300 whitespace-pre-wrap leading-relaxed max-h-[320px] overflow-y-auto">
-                    {currentItem.content || currentItem.description || 'Текст документа отсутствует в реестре.'}
-                  </div>
-                </div>
-              </div>
-            ) : currentItem.kind === 'call' ? (
-              <div className="p-4 sm:p-6 bg-[#0e1015] min-h-[380px] sm:min-h-[460px] flex flex-col justify-between">
-                <div className="bg-[#12151c] border border-[#1e232d] p-5 rounded-sm space-y-4">
-                  <div className="flex items-center justify-between border-b border-[#1e232d] pb-3">
-                    <div className="flex items-center gap-2">
-                      <Phone className="size-4 text-[#c5a059]" />
-                      <span className="font-mono text-sm font-semibold text-white">
-                        {currentItem.title}
-                      </span>
-                    </div>
-                    <span className="text-[11px] font-mono text-emerald-400 border border-emerald-500/30 bg-emerald-950/20 px-2 py-0.5 rounded-xs">
-                      ЗАПИСЬ КОММУТАТОРА
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3 text-xs font-mono">
-                    <div>
-                      <span className="text-zinc-500 block">Абонент:</span>
-                      <span className="text-zinc-200">{currentItem.caller || 'Не определен'}</span>
-                    </div>
-                    <div>
-                      <span className="text-zinc-500 block">Длительность:</span>
-                      <span className="text-zinc-200">{currentItem.duration || '—'}</span>
-                    </div>
-                  </div>
-
-                  <div className="p-3 bg-[#0b0d11] border border-[#1e232d] rounded-sm font-mono text-xs text-zinc-300 whitespace-pre-wrap leading-relaxed">
-                    {currentItem.content}
-                  </div>
-                </div>
-              </div>
+            ) : currentItem.kind === 'document' || currentItem.kind === 'call' ? (
+              <article key={currentItem.id} className="case-paper">
+                <header className="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-black/25">
+                  <span className="font-display text-sm tracking-wider uppercase">{currentItem.kind === 'call' ? 'Служба связи' : 'Белмонд · ОВР'}</span>
+                  <span className="case-stamp">{currentItem.kind === 'call' ? currentItem.date : 'Копия · 1999'}</span>
+                </header>
+                <div className="whitespace-pre-wrap break-words">{currentItem.content || currentItem.description}</div>
+                {currentItem.description?.startsWith('Пометка Келлера.') && (
+                  <p className="mt-5 border-t border-black/20 pt-3 font-hand text-[1.35rem] leading-tight text-[#284764]">
+                    {currentItem.description}
+                  </p>
+                )}
+              </article>
             ) : (
               /* Карта местности */
               <div className="relative w-full bg-black select-none overflow-hidden">
@@ -1380,11 +815,11 @@ export default function CaseInvestigationLayout({
                   className="flex items-center gap-1.5 text-zinc-300 hover:text-white sm:px-2.5 py-1 rounded-sm hover:bg-[#181c24] transition-colors"
                 >
                   <Search className="size-3.5 text-zinc-400" />
-                  <span>Осмотреть</span>
+                  <span>{currentItem.kind === 'document' && inspectionImage ? 'Открыть скан' : 'Осмотреть'}</span>
                 </button>
                 <button
                   type="button"
-                  disabled={!inspectionImage || !comparison || previewMap}
+                  disabled={currentItem.kind !== 'photo' || !comparison}
                   onClick={() => setIsCompareModalOpen(true)}
                   className="disabled:hidden flex items-center gap-1.5 text-zinc-400 hover:text-white sm:px-2.5 py-1 rounded-sm hover:bg-[#181c24] transition-colors"
                 >
@@ -1395,16 +830,16 @@ export default function CaseInvestigationLayout({
 
               {/* Пагинация между открытыми фото */}
               {currentItem.kind === 'photo' && unlockedPhotos.length > 0 && (
-                <div className="flex items-center gap-1 text-zinc-500 font-mono text-xs">
+                <div className="flex items-center gap-1 text-zinc-400 font-mono text-xs">
                   <button
                     type="button"
-                    disabled={currentPhotoIndex <= 0}
+                    aria-label="Предыдущее фото" disabled={currentPhotoIndex <= 0}
                     onClick={() => {
                       if (currentPhotoIndex > 0) {
                         setSelectedItemId(unlockedPhotos[currentPhotoIndex - 1].id);
                       }
                     }}
-                    className="hover:text-zinc-300 disabled:opacity-40 transition-colors"
+                    className="px-1.5 py-1.5 hover:text-zinc-200 disabled:opacity-40 transition-colors"
                   >
                     <ChevronLeft className="size-3.5" />
                   </button>
@@ -1413,13 +848,13 @@ export default function CaseInvestigationLayout({
                   </span>
                   <button
                     type="button"
-                    disabled={currentPhotoIndex >= unlockedPhotos.length - 1}
+                    aria-label="Следующее фото" disabled={currentPhotoIndex >= unlockedPhotos.length - 1}
                     onClick={() => {
                       if (currentPhotoIndex < unlockedPhotos.length - 1) {
                         setSelectedItemId(unlockedPhotos[currentPhotoIndex + 1].id);
                       }
                     }}
-                    className="hover:text-zinc-300 disabled:opacity-40 transition-colors"
+                    className="px-1.5 py-1.5 hover:text-zinc-200 disabled:opacity-40 transition-colors"
                   >
                     <ChevronRight className="size-3.5" />
                   </button>
@@ -1428,190 +863,45 @@ export default function CaseInvestigationLayout({
             </div>
           </div>
 
-          {/* Нижний блок с инфо о текущем материале */}
-          <div className="bg-[#101319] border border-[#1e232d] rounded-sm p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0 max-w-full">
-              {currentItem.mediaUrl || currentItem.image_asset || currentItem.content?.startsWith?.('/images') ? (
-                <img
-                  src={currentItem.mediaUrl || currentItem.image_asset || currentItem.content}
-                  alt=""
-                  className="w-16 h-12 object-cover rounded-xs border border-[#1e232d] shrink-0"
-                />
-              ) : (
-                <div className="w-16 h-12 bg-[#0b0d11] border border-[#1e232d] rounded-xs flex items-center justify-center shrink-0">
-                  <FileText className="size-5 text-zinc-500" />
-                </div>
-              )}
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-zinc-200 truncate">
-                  {currentItem.kind === 'photo' ? 'Фото' : 'Материал'}: {currentItem.title}
-                </div>
-                <div className="text-[11px] text-zinc-400 mt-0.5 leading-relaxed">
-                  {currentItem.note || currentItem.description || 'Сделано при первичном осмотре места происшествия.'}
-                </div>
-                <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
-                  {currentItem.subNote || 'Материал зарегистрирован в деле Отдела внутренних расследований.'}
-                </div>
-              </div>
-            </div>
-
-            <div className="text-right sm:text-right shrink-0 font-mono text-[11px] text-zinc-400 space-y-0.5 border-t sm:border-t-0 border-[#1e232d] pt-2 sm:pt-0 w-full sm:w-auto">
-              <div>{currentItem.source || 'ОВР // Белмонд'}</div>
-              <div>{currentItem.date || 'Дело 99-34'}</div>
-              {currentItem.author && <div>{currentItem.author}</div>}
-            </div>
-          </div>
+          {currentItem.kind === 'photo' && <div className="border-l border-[#967944] px-3">
+            {currentItem.source && <div className="mb-1 text-xs tracking-wide text-primary">{currentItem.source} · {currentItem.date}</div>}
+            <p className="text-[15px] text-zinc-300">{currentItem.description}</p>
+          </div>}
         </section>
 
-        {/* ====================================================== */}
-        {/* ПРАВАЯ ПАНЕЛЬ: ПЕРСОНАЖИ, ДНЕВНИК И ЗАМЕТКИ            */}
-        {/* ====================================================== */}
-        <aside className="flex flex-col justify-between bg-[#101319] border border-[#1e232d] rounded-sm p-3.5 min-w-0 lg:min-h-[720px]">
-          <div className="space-y-3.5">
-            {/* Карточка активного профиля вверху */}
-            <div className="bg-[#141820] border border-[#1e232d] p-3 rounded-sm flex items-start gap-3">
-              {isCharacterUnlocked(activeCharacter) && !(activeCharacter?.avatarUrl || activeCharacter?.image_asset) ? (
-                <div className="w-[60px] h-[72px] bg-[#0b0d11] border border-[#1e232d] rounded-xs flex items-center justify-center shrink-0">
-                  <User className="size-6 text-zinc-500" />
-                </div>
-              ) : isCharacterUnlocked(activeCharacter) ? (
-                <img
-                  key={activeCharacter?.id}
-                  src={activeCharacter?.avatarUrl || activeCharacter?.image_asset || '/images/characters/clara_vance_01.jpg'}
-                  alt={activeCharacter?.name}
-                  className="w-[60px] h-[72px] object-cover rounded-xs border border-[#1e232d] grayscale contrast-125 shrink-0"
-                />
-              ) : (
-                <div className="w-[60px] h-[72px] bg-[#0b0d11] border border-[#1e232d] rounded-xs flex items-center justify-center shrink-0">
-                  <Lock className="size-5 text-zinc-600" />
-                </div>
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-semibold uppercase tracking-wider text-white truncate">
-                  {isCharacterUnlocked(activeCharacter) ? activeCharacter?.name : '[ФИГУРАНТ НЕ УСТАНОВЛЕН]'}
-                </div>
-                <div className="text-[10px] font-mono text-[#4ade80] tracking-wider mt-0.5">
-                  СТАТУС: {isCharacterUnlocked(activeCharacter) ? activeCharacter?.role.toUpperCase() : 'ЗАСЕКРЕЧЕНО'}
-                </div>
-                <div className="text-[11px] text-zinc-400 mt-1">
-                  Возраст: {isCharacterUnlocked(activeCharacter) ? (activeCharacter?.age || '—') : '—'}
-                </div>
-                <div className="text-[11px] text-zinc-400 truncate">
-                  Профессия: {isCharacterUnlocked(activeCharacter) ? (activeCharacter?.profession || activeCharacter?.role) : '—'}
-                </div>
-                <div className="text-[11px] text-zinc-400 truncate">
-                  Адрес: {isCharacterUnlocked(activeCharacter) ? (activeCharacter?.address || '—') : '—'}
+        <aside id="dossier" className="case-side scroll-mt-16">
+          <div className="px-3">
+            <div className="flex items-center justify-between gap-1 border-b border-white/10 mb-3">
+              {(['people','keller','diary'] as const).map((tab,i) =>
+                <button type="button" key={tab} onClick={() => setActiveTab(tab)} aria-pressed={tab === activeTab}
+                  className="text-sm font-display uppercase tracking-wide text-zinc-400 pb-2 border-b-2 border-transparent hover:text-white aria-pressed:border-primary aria-pressed:text-primary">
+                  {['Досье','Келлер','Дневник'][i]}
+                </button>)}
+            </div>
+            {activeTab === 'people' && activeCharacter && <>
+              <div className="flex items-center gap-3">
+                {activeCharacter.avatarUrl ? <img className="w-[38%] aspect-[4/5] object-cover border border-white/25" src={activeCharacter.avatarUrl} alt={activeCharacter.name}/>
+                  : <User size={52} className="text-zinc-500"/>}
+                <div>
+                  <h2 className="font-display text-xl text-zinc-100 leading-tight">{activeCharacter.name}</h2>
+                  <p className="mt-1 text-sm text-[#d7b576]">{activeCharacter.role}{activeCharacter.age && ' · ' + activeCharacter.age}</p>
+                  {activeCharacter.profession && <p className="mt-1 text-xs text-zinc-400">{activeCharacter.profession}</p>}
                 </div>
               </div>
-            </div>
-
-            {/* Краткое описание выбранного человека */}
-            <p className="text-[11px] text-zinc-400 leading-relaxed px-1">
-              {isCharacterUnlocked(activeCharacter)
-                ? activeCharacter?.description || 'Описание пока не добавлено.'
-                : 'Личность не установлена. Изучите материалы дела, чтобы узнать, кто это.'}
-            </p>
-
-            {/* Вкладки: "Люди", "Келлер", "Дневник" */}
-            <div className="flex border-b border-[#1e232d] text-xs">
-              <button
-                type="button"
-                onClick={() => setActiveTab('people')}
-                className={`flex items-center gap-1.5 pb-2 px-2 transition-colors ${
-                  activeTab === 'people'
-                    ? 'border-b-2 border-[#c5a059] text-[#c5a059] font-medium'
-                    : 'text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                <User className="size-3.5" />
-                <span>ЛЮДИ</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('keller')}
-                className={`flex items-center gap-1.5 pb-2 px-2 transition-colors ${
-                  activeTab === 'keller'
-                    ? 'border-b-2 border-[#c5a059] text-[#c5a059] font-medium'
-                    : 'text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                <Shield className="size-3.5" />
-                <span>КЕЛЛЕР</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('diary')}
-                className={`flex items-center gap-1.5 pb-2 px-2 transition-colors ${
-                  activeTab === 'diary'
-                    ? 'border-b-2 border-[#c5a059] text-[#c5a059] font-medium'
-                    : 'text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                <BookOpen className="size-3.5" />
-                <span>ДНЕВНИК</span>
-              </button>
-            </div>
-
-            {/* Список персонажей с аватарками и ролями */}
-            {activeTab === 'people' && (
-              <div className="space-y-1 max-h-[380px] overflow-y-auto pr-1">
-                {allPeople.map((char) => {
-                  const unlocked = isCharacterUnlocked(char);
-                  const isSelected = selectedCharacterId === char.id;
-
-                  return (
-                    <button
-                      key={char.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedCharacterId(char.id);
-                        if (!unlocked) {
-                          setUnlockFeedback({
-                            message: `Личность фигуранта не установлена. Изучите отчеты о звонках и регистрации в Pinecrest.`,
-                            type: 'info',
-                          });
-                        }
-                      }}
-                      className={`w-full flex items-center justify-between p-2 rounded-sm text-left transition-all ${
-                        isSelected
-                          ? 'bg-[#161a22] border border-[#c5a059]/50 shadow-xs'
-                          : unlocked
-                          ? 'bg-transparent border border-transparent hover:bg-[#141720] hover:border-[#1e232d]'
-                          : 'opacity-60 bg-transparent border border-transparent hover:bg-[#12141a]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        {unlocked && !(char.avatarUrl || char.image_asset) ? (
-                          <div className="size-8 bg-[#0b0d11] border border-[#1e232d] rounded-xs flex items-center justify-center shrink-0">
-                            <User className="size-4 text-zinc-500" />
-                          </div>
-                        ) : unlocked ? (
-                          <img
-                            src={char.avatarUrl || char.image_asset || '/images/characters/clara_vance_01.jpg'}
-                            alt=""
-                            className="size-8 object-cover rounded-xs border border-[#1e232d] shrink-0"
-                          />
-                        ) : (
-                          <div className="size-8 bg-[#0b0d11] border border-[#1e232d] rounded-xs flex items-center justify-center shrink-0">
-                            <Lock className="size-3.5 text-zinc-500" />
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium text-zinc-200 truncate">
-                            {unlocked ? char.name : '[ЛИЧНОСТЬ НЕ ОПОЗНАНА]'}
-                          </div>
-                          <div className="text-[10px] text-zinc-500 mt-0.5">
-                            {unlocked ? char.role : 'Засекречено 🔒'}
-                          </div>
-                        </div>
-                      </div>
-                      <ChevronRight className="size-3.5 text-zinc-600 shrink-0" />
-                    </button>
-                  );
-                })}
+              <p className="text-sm text-zinc-300 leading-relaxed my-3">{activeCharacter.description}</p>
+              {interview && <button type="button" className="mb-3 border border-primary/40 text-primary text-sm w-full py-2 hover:bg-primary/10"
+                onClick={() => { setActiveInterviewId(interview.id); setActivePanel('interviews'); }}>Открыть разговор</button>}
+              {!interview && ['char_leo','char_thomas','char_edward'].includes(activeCharacter.id) &&
+                <p className="mb-3 text-xs text-primary">Для допроса изучите журнал портье.</p>}
+              <div className="flex flex-wrap gap-1.5" aria-label="Известные лица">
+                {knownPeople.map(person => (
+                  <button key={person.id} type="button" className="border border-transparent hover:border-white/50 aria-pressed:border-primary p-0.5"
+                    onClick={() => showPerson(person.id)} aria-pressed={activeCharacter.id === person.id} title={person.name} aria-label={'Досье · ' + person.name}>
+                    {person.avatarUrl ? <img alt="" src={person.avatarUrl} className="size-9 object-cover"/> : <User className="size-9"/>}
+                  </button>
+                ))}
               </div>
-            )}
-
+            </>}
             {/* Вкладка Келлера */}
             {activeTab === 'keller' && (
               <div className="p-3 bg-[#141820] border border-[#1e232d] rounded-sm text-xs space-y-2 text-zinc-300">
@@ -1650,42 +940,33 @@ export default function CaseInvestigationLayout({
           </div>
 
           {/* Блок "ЗАМЕТКИ" внизу с полем для текста и сохранением в localStorage */}
-          <div className="border-t border-[#1e232d] pt-3 mt-3">
+          <div className="border-t border-white/10 pt-3 mt-3 mx-3">
             <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-300 mb-2">
               <div className="flex items-center gap-1.5">
                 <BookText className="size-3.5 text-zinc-400" />
                 <span>ЗАМЕТКИ</span>
               </div>
-              <Edit3 className="size-3.5 text-zinc-500 hover:text-zinc-300 cursor-pointer" />
+              <span className="text-xs normal-case tracking-normal text-zinc-400">{userId ? "В профиле" : "В браузере"}</span>
             </div>
             <textarea
               maxLength={12000}
               value={notesText}
               onChange={handleNotesChange}
-              placeholder="Здесь можно делать заметки, фиксировать версии и вопросы..."
-              className="w-full h-20 bg-[#0e1015] border border-[#1e232d] rounded-sm p-2 text-[11px] text-zinc-300 placeholder:text-zinc-600 resize-none focus:outline-none focus:border-[#c5a059]/60 leading-relaxed font-mono"
+              aria-label="Заметки" placeholder="Версии, вопросы, связи… Без личных данных."
+              className="w-full min-h-28 bg-[#0b0e13] border border-white/10 p-2.5 text-sm text-zinc-200 placeholder:text-zinc-500 resize-y focus:outline-none focus:border-primary/60 leading-relaxed"
             />
+            <button className="lg:hidden block py-2 text-sm text-primary" onClick={() => scrollTo('desk')}>↑ К расследованию</button>
+            <Link href="/privacy" className="text-xs text-zinc-400 underline underline-offset-4">Как хранятся данные</Link>
           </div>
         </aside>
       </div>
 
-      {/* ======================================================== */}
-      {/* КНОПКА "ПОДСКАЗКА" С ЛАМПОЧКОЙ В ПРАВОМ НИЖНЕМ УГЛУ       */}
-      {/* ======================================================== */}
-      <div className="hidden lg:block fixed bottom-4 right-5 z-40">
-        <button
-          type="button"
-          onClick={() => setIsHintModalOpen(true)}
-          className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#c5a059] hover:text-[#dfb86c] bg-[#141820]/90 hover:bg-[#161a22] border border-[#c5a059]/40 px-3 py-2 rounded-sm shadow-lg transition-all backdrop-blur-xs group"
-        >
-          <Lightbulb className="size-4 text-[#c5a059] fill-[#c5a059]/20 group-hover:scale-110 transition-transform" />
-          <span>ПОДСКАЗКА</span>
-        </button>
-      </div>
-
-      {/* ======================================================== */}
-      {/* МОДАЛЬНЫЕ ОКНА                                           */}
-      {/* ======================================================== */}
+      {synthesisOpen && !isTimerExpired && <Room12Synthesis materials={deductionCandidates} picks={deductionPicks} onPick={engine.setDeductionPicks}
+        onClose={() => setSynthesisOpen(false)} onConfirm={() => {
+          engine.solveQuestion('archive_unlocked');
+          setSynthesisOpen(false);
+          setUnlockFeedback({ message: 'Три признака совпали. Проверьте похожие дела в архиве.', type: 'success' });
+        }} />}
 
       {/* 1. Модальное окно осмотра интерактивной точки */}
       {activeHotspotModal && (
@@ -1724,22 +1005,22 @@ export default function CaseInvestigationLayout({
 
       {/* 2. Модальное окно "Осмотреть" (полный зум) */}
       {isInspectModalOpen && (
-        <div className="fixed inset-0 bg-black/95 z-50 flex flex-col p-4 backdrop-blur-md">
+        <div role="dialog" aria-modal="true" aria-label="Полный осмотр" className="fixed inset-0 bg-black/95 z-50 flex flex-col p-4 backdrop-blur-md">
           <div className="flex items-center justify-between pb-3 border-b border-[#1e232d]">
             <div className="text-sm font-mono text-[#c5a059]">
-              {currentItem.title} — РЕЖИМ МАКСИМАЛЬНОГО ОСМОТРА
+              {currentItem.title} · Esc
             </div>
             <button
               type="button"
-              onClick={() => setIsInspectModalOpen(false)}
+              aria-label="Закрыть осмотр" title="Закрыть осмотр (Esc)" onClick={() => setIsInspectModalOpen(false)}
               className="text-zinc-400 hover:text-white p-1"
             >
               <X className="size-5" />
             </button>
           </div>
-          <div className="flex-1 flex items-center justify-center overflow-auto p-4">
+          <div className="flex-1 min-h-0 flex items-center justify-center overflow-auto p-1 sm:p-4">
             {previewMap ? <div className="w-full max-w-5xl"><CityMap /></div>
-              : inspectionImage ? <img src={inspectionImage} alt={currentItem.title} className="max-h-[85vh] max-w-full object-contain" />
+              : inspectionImage ? <img src={inspectionImage} alt={currentItem.title} className="max-h-full max-w-full object-contain" />
               : <article className="max-w-2xl self-start whitespace-pre-wrap font-mono leading-relaxed text-zinc-200">{currentItem.content}</article>}
           </div>
         </div>
@@ -1816,7 +1097,7 @@ export default function CaseInvestigationLayout({
       {/* 6. Предупреждение об истечении 20-минутного таймера расследования */}
       {/* ИНСТРУМЕНТЫ РАССЛЕДОВАНИЯ: допросы, карта, терминал */}
       {activePanel && (() => {
-        const interviews = engine.availableInterviews;
+        const interviews = availableInterviews;
         const activeInterview =
           interviews.find((i) => i.id === activeInterviewId) ?? interviews[0] ?? null;
         const mapLocations = engine.availableLocations;

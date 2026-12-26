@@ -17,17 +17,19 @@ function getAppOrigin(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const body = await request.json().catch(() => null);
+  const caseId = normalizeCaseId(String(body?.caseId ?? ''));
+  const priceRub = getCasePriceRub(caseId);
+  if (!priceRub) return NextResponse.json({ error: 'Продажи этого дела закрыты' }, { status: 403 });
+
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const body = await request.json().catch(() => null);
-  const caseId = normalizeCaseId(String(body?.caseId ?? ''));
   const canonical = getCase(caseId);
-  const priceRub = getCasePriceRub(caseId);
 
-  if (!canonical || !priceRub) {
+  if (!canonical) {
     return NextResponse.json({ error: 'Это дело недоступно для покупки' }, { status: 400 });
   }
 

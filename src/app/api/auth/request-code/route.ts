@@ -1,3 +1,5 @@
+import { accountsEnabled } from '@/lib/auth/availability';
+import { CONSENT_VERSION } from '@/lib/auth/consent';
 import { NextResponse } from 'next/server';
 
 import { issueLoginCode, normalizeEmail, revokeLoginCodes } from '@/lib/auth/email-code';
@@ -6,13 +8,14 @@ import { isDevCodeDisplayEnabled, isMailConfigured, sendLoginCodeEmail } from '@
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  if (!accountsEnabled()) return NextResponse.json({ error: 'Вход отключён' }, { status: 403 });
   const body = await request.json().catch(() => null);
   const email = normalizeEmail(body?.email);
 
   if (!email) {
     return NextResponse.json({ error: 'Укажите корректный email' }, { status: 400 });
   }
-  if (body?.consent !== true) {
+  if (body?.consent !== true || body?.consentVersion !== CONSENT_VERSION) {
     return NextResponse.json({ error: 'Нужно согласие на обработку персональных данных' }, { status: 400 });
   }
 
@@ -36,8 +39,8 @@ export async function POST(request: Request) {
 
   try {
     await sendLoginCodeEmail(email, result.code);
-  } catch (error) {
-    console.error('[auth] failed to send login code', error);
+  } catch {
+    console.error('[auth] failed to send login code');
     await revokeLoginCodes(email);
     return NextResponse.json({ error: 'Не удалось отправить письмо. Попробуйте позже' }, { status: 502 });
   }

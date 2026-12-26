@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from './use-escape';
 import { useState } from 'react';
 import {
   User,
@@ -60,6 +61,7 @@ export function InterviewDialog({
   );
   const [dialogueHistory, setDialogueHistory] = useState<DialogueTurn[]>([]);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
+  useEscape(isPickerOpen, () => setIsPickerOpen(false), true);
   const [selectedClueId, setSelectedClueId] = useState<string | null>(null);
   const [presentationFeedback, setPresentationFeedback] = useState<{
     matches: boolean;

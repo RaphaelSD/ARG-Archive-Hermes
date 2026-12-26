@@ -1,5 +1,7 @@
 'use client';
 
+import { CONSENT_VERSION } from '@/lib/auth/consent';
+import { useEscape } from './use-escape';
 import { useState } from 'react';
 import Link from 'next/link';
 import { ShieldCheck, ShieldAlert, X, Mail, KeyRound, Loader2 } from 'lucide-react';
@@ -26,6 +28,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess }: AuthModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  useEscape(isOpen, onClose);
   if (!isOpen) return null;
 
   const requestCode = async () => {
@@ -35,7 +38,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess }: AuthModalProps) {
       const res = await fetch('/api/auth/request-code', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, consent }),
+        body: JSON.stringify({ email, consent, consentVersion: CONSENT_VERSION }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Не удалось отправить код');
@@ -138,10 +141,10 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess }: AuthModalProps) {
                   className="mt-0.5 accent-[hsl(var(--primary))]"
                 />
                 <span>
-                  Я согласен на обработку персональных данных в соответствии с{' '}
-                  <Link href="/privacy" target="_blank" className="text-primary underline underline-offset-2">
-                    политикой обработки персональных данных
-                  </Link>
+                  Даю <Link href="/consent" target="_blank" className="text-primary underline underline-offset-2">
+                    согласие на обработку персональных данных
+                  </Link> для входа и сохранения прогресса, включая заметки.
+                  {' '}<Link href="/privacy" target="_blank" className="text-primary underline underline-offset-2">Политика обработки</Link>
                 </span>
               </label>
             </>

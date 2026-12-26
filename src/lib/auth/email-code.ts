@@ -1,5 +1,6 @@
 import { createHmac, randomInt, timingSafeEqual } from 'crypto';
 
+import { CONSENT_VERSION } from './consent';
 import { prisma } from '@/lib/db/prisma';
 
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -32,6 +33,11 @@ export type IssueCodeResult = { ok: true; code: string } | { ok: false; retryAft
 
 export async function issueLoginCode(email: string): Promise<IssueCodeResult> {
   const now = Date.now();
+  // Keep the full one-hour rate limit window, including used codes.
+  await prisma.$transaction([
+    prisma.emailLoginCode.deleteMany({ where: { createdAt: { lte: new Date(now - 3600000) } } }),
+    prisma.session.deleteMany({ where: { expiresAt: { lte: new Date(now) } } }),
+  ]);
   const recent = await prisma.emailLoginCode.findMany({
     where: { email, createdAt: { gt: new Date(now - 60 * 60 * 1000) } },
     orderBy: { createdAt: 'desc' },
@@ -54,7 +60,7 @@ export async function issueLoginCode(email: string): Promise<IssueCodeResult> {
       data: { consumedAt: new Date(now) },
     }),
     prisma.emailLoginCode.create({
-      data: { email, codeHash: hashCode(email, code), expiresAt: new Date(now + CODE_TTL_MS) },
+      data: { email, consentVersion: CONSENT_VERSION, codeHash: hashCode(email, code), expiresAt: new Date(now + CODE_TTL_MS) },
     }),
   ]);
 
@@ -72,7 +78,7 @@ export async function verifyLoginCode(email: string, code: string) {
   if (!/^\d{6}$/.test(code)) return false;
 
   const record = await prisma.emailLoginCode.findFirst({
-    where: { email, consumedAt: null, expiresAt: { gt: new Date() } },
+    where: { email, consentVersion: CONSENT_VERSION, consumedAt: null, expiresAt: { gt: new Date() } },
     orderBy: { createdAt: 'desc' },
   });
   if (!record || record.attempts >= MAX_ATTEMPTS) return false;
@@ -90,8 +96,8 @@ export async function verifyLoginCode(email: string, code: string) {
   }
 
   const consumed = await prisma.emailLoginCode.updateMany({
-    where: { id: record.id, consumedAt: null },
+    where: { id: record.id, attempts: { lt: MAX_ATTEMPTS }, expiresAt: { gt: new Date() }, consumedAt: null },
     data: { consumedAt: new Date() },
   });
-  return consumed.count === 1;
+  return consumed.count === 1 ? record.createdAt : null;
 }

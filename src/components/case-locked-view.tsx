@@ -97,7 +97,7 @@ export function CaseLockedView({
             </p>
             <div className="pt-2 flex items-center gap-2 font-mono text-[11px] text-ink/60">
               <AlertTriangle className="size-3.5 text-primary" />
-              <span>Доступ к материалам {item.number} открывается после оплаты.</span>
+              <span>{priceRub ? `Доступ к материалам ${item.number} открывается после оплаты.` : "Эпизод в разработке. Продажи пока закрыты."}</span>
             </div>
           </div>
 

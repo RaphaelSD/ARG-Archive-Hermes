@@ -19,8 +19,7 @@ function safeParseJsonArray<T = unknown>(raw: string | null | undefined): T[] {
 
 const MAX_ITEMS = 500;
 const MAX_ITEM_LENGTH = 200;
-const MAX_NOTES = 200;
-const MAX_NOTES_JSON_LENGTH = 200_000;
+const MAX_NOTE_LENGTH = 12000;
 
 /** Оставляет только непустые короткие строки, убирает дубликаты и ограничивает размер массива. */
 function sanitizeStringArray(value: unknown): string[] {
@@ -29,7 +28,7 @@ function sanitizeStringArray(value: unknown): string[] {
   for (const item of value) {
     if (typeof item !== 'string') continue;
     const trimmed = item.trim();
-    if (!trimmed || trimmed.length > MAX_ITEM_LENGTH) continue;
+    if (!trimmed || trimmed.length > MAX_ITEM_LENGTH || !/^[a-z0-9_:+.-]+$/i.test(trimmed)) continue;
     result.add(trimmed);
     if (result.size >= MAX_ITEMS) break;
   }
@@ -38,12 +37,8 @@ function sanitizeStringArray(value: unknown): string[] {
 
 function sanitizeNotes(value: unknown): unknown[] {
   if (!Array.isArray(value)) return [];
-  const notes = value.slice(0, MAX_NOTES);
-  try {
-    return JSON.stringify(notes).length <= MAX_NOTES_JSON_LENGTH ? notes : [];
-  } catch {
-    return [];
-  }
+  const note = value.find(n => n?.id === 'notebook' && typeof n.text === 'string');
+  return note ? [{ id: 'notebook', text: note.text.slice(0, MAX_NOTE_LENGTH) }] : [];
 }
 
 async function accessibleCase(userId: number, id: string) {
@@ -120,7 +115,7 @@ export async function GET(request: NextRequest) {
       completedAt: progressRecord.completedAt,
     });
   } catch (error) {
-    console.error('Error fetching progress:', error);
+    console.error('Error fetching progress');
     return NextResponse.json(
       { error: 'Внутренняя ошибка сервера' },
       { status: 500 }
@@ -245,7 +240,7 @@ export async function POST(request: NextRequest) {
       completedAt: saved.completedAt,
     });
   } catch (error) {
-    console.error('Error saving progress:', error);
+    console.error('Error saving progress');
     return NextResponse.json(
       { error: 'Внутренняя ошибка сервера' },
       { status: 500 }

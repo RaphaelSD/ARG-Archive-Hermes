@@ -41,7 +41,9 @@
     "linkedEvidence": [
       "I03",
       "D04",
-      "clue_thomas_left_bar"
+      "clue_thomas_left_bar",
+      "C03",
+      "D05"
     ]
   },
   {
@@ -55,7 +57,8 @@
     "linkedEvidence": [
       "I04",
       "D04",
-      "clue_porter_slept"
+      "clue_porter_slept",
+      "C04"
     ],
     "age": "55"
   },
@@ -82,7 +85,9 @@
     "linkedEvidence": [
       "I01",
       "clue_ring_confirmed_stolen",
-      "clue_strange_man_festival"
+      "clue_strange_man_festival",
+      "C01",
+      "D06"
     ]
   },
   {
@@ -113,14 +118,12 @@
   },
   {
     "id": "char_unknown",
-    "name": "Неизвестный мужчина",
-    "role": "Не установлен",
+    "name": "Неизвестный посетитель",
+    "role": "Версия следствия",
     "status": "MENTIONED",
-    "description": "На снимке видна тёмная фигура. Лицо различить нельзя. Время появления в коридоре не установлено.",
+    "description": "После звонка в 00:31 вход оставался без наблюдения. Кто-то мог подняться на второй этаж. Личность посетителя и сам факт визита не подтверждены.",
     "linkedEvidence": [
       "D10"
-    ],
-    "avatarUrl": "/images/characters/unknown_man_01.jpg",
-    "image_asset": "/images/characters/unknown_man_01.jpg"
+    ]
   }
 ]

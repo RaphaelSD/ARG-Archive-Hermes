@@ -14,7 +14,7 @@ import type {
 import type { InvestigationState, CaseEngineResult } from './types';
 import { evaluateCaseState, calculateProgress, isConditionMet } from './evaluator';
 
-import { EMPTY_STATE, packProgress, readLocalState, unpackProgress } from './progress';
+import { clearGuestCase, EMPTY_STATE, packProgress, readLocalState, unpackProgress } from './progress';
 
 export function useCaseEngine({ caseFile, userId }: { caseFile: CaseFile; userId?: number }) {
   const caseId = caseFile.id;
@@ -75,6 +75,7 @@ export function useCaseEngine({ caseFile, userId }: { caseFile: CaseFile; userId
 
   useEffect(() => {
     if (!isLoaded || resetting.current || state === lastSaved.current) return;
+    const typing = lastSaved.current && state.notes !== lastSaved.current.notes;
     lastSaved.current = state;
     try {
       localStorage.setItem(storageKey, JSON.stringify(state));
@@ -83,14 +84,20 @@ export function useCaseEngine({ caseFile, userId }: { caseFile: CaseFile; userId
       if (isGuest) setSyncError(true);
     }
     if (isGuest || !loadedFromServer.current) return;
-    queue.current = queue.current.then(async () => {
-      if (state !== lastSaved.current || resetting.current) return;
-      await send(state);
-      if (state === lastSaved.current) {
-        try { localStorage.removeItem(pendingKey); } catch {}
-        setSyncError(false);
-      }
-    }).catch(() => setSyncError(true));
+    // Save locally immediately, coalesce rapid edits to the notebook on the server.
+    const enqueue = () => {
+      queue.current = queue.current.then(async () => {
+        if (state !== lastSaved.current || resetting.current) return;
+        await send(state);
+        if (state === lastSaved.current) {
+          try { localStorage.removeItem(pendingKey); } catch {}
+          setSyncError(false);
+        }
+      }).catch(() => setSyncError(true));
+    };
+    if (!typing) { enqueue(); return; }
+    const timer = window.setTimeout(enqueue, 450);
+    return () => window.clearTimeout(timer);
   }, [state, isLoaded, storageKey, pendingKey, isGuest, send]);
 
   const resetProgress = async () => {
@@ -99,17 +106,11 @@ export function useCaseEngine({ caseFile, userId }: { caseFile: CaseFile; userId
     try {
       await queue.current;
       if (!isGuest) await send(EMPTY_STATE, true);
-      localStorage.removeItem(storageKey);
-      localStorage.removeItem(pendingKey);
-      localStorage.removeItem('arg_timer_end_' + scope);
-      if (isGuest) {
-        for (const name of ['terminal_solved', 'player_notes', 'deduction_picks', 'unlocked_docs',
-          'completed_deductions', 'finale_active', 'case_notes']) {
-          localStorage.removeItem(`arg_${name}_${caseId}`);
-        }
-        for (const key of ['arg_case_001_status', 'arg_case_status_001', 'arg_case_state_001_completed']) {
-          localStorage.removeItem(key);
-        }
+      if (isGuest) clearGuestCase(caseId);
+      else {
+        localStorage.removeItem(storageKey);
+        localStorage.removeItem(pendingKey);
+        localStorage.removeItem('arg_timer_end_' + scope);
       }
       return true;
     } catch {

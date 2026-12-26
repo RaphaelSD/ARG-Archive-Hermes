@@ -1,3 +1,5 @@
+import { accountsEnabled } from '@/lib/auth/availability';
+import { CONSENT_VERSION } from '@/lib/auth/consent';
 import { NextResponse } from 'next/server';
 
 import { normalizeEmail, verifyLoginCode } from '@/lib/auth/email-code';
@@ -7,18 +9,20 @@ import { prisma } from '@/lib/db/prisma';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  if (!accountsEnabled()) return NextResponse.json({ error: 'Вход отключён' }, { status: 403 });
   const body = await request.json().catch(() => null);
   const email = normalizeEmail(body?.email);
   const code = String(body?.code ?? '').trim();
 
-  if (!email || !(await verifyLoginCode(email, code))) {
+  const consentAt = email && await verifyLoginCode(email, code);
+  if (!email || !consentAt) {
     return NextResponse.json({ error: 'Неверный или просроченный код' }, { status: 400 });
   }
 
   const user = await prisma.user.upsert({
     where: { email },
-    update: {},
-    create: { email, consentAt: new Date() },
+    update: { consentAt, consentVersion: CONSENT_VERSION },
+    create: { email, consentAt, consentVersion: CONSENT_VERSION },
   });
 
   await createSession(user.id);

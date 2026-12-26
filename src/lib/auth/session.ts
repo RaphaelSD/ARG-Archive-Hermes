@@ -1,3 +1,5 @@
+import { accountsEnabled } from './availability';
+import { CONSENT_VERSION } from './consent';
 import { cookies } from 'next/headers';
 import { prisma } from '@/lib/db/prisma';
 
@@ -27,8 +29,8 @@ export async function createSession(userId: number) {
 }
 
 export async function getSessionUser() {
-  const cookieStore = cookies();
-  const token = cookieStore.get(SESSION_COOKIE)?.value;
+  if (!accountsEnabled()) return null;
+  const token = cookies().get(SESSION_COOKIE)?.value;
 
   if (!token) {
     return null;
@@ -41,19 +43,19 @@ export async function getSessionUser() {
 
   if (!session || session.expiresAt < new Date()) {
     if (session) {
-      await prisma.session.delete({ where: { id: session.id } });
+      await prisma.session.deleteMany({ where: { id: session.id } });
     }
     return null;
   }
 
-  return session.user;
+  return session.user.consentVersion === CONSENT_VERSION ? session.user : null;
 }
 
 export async function destroySession() {
   const cookieStore = cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
 
-  if (token) {
+  if (token && accountsEnabled()) {
     await prisma.session.deleteMany({ where: { token } });
   }
 

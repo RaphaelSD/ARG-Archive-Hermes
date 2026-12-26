@@ -6,11 +6,12 @@ const js=ts.transpileModule(src,{compilerOptions:{module:'commonjs',target:'es20
 const m={exports:{}};new Function('module','exports','require',js)(m,m.exports,require);
 const {isConditionMet}=m.exports;
 const L=n=>JSON.parse(fs.readFileSync(`${root}/content/cases/case-001/${n}.json`,'utf8'));
-const docs=L('documents'),ivs=L('interviews'),locs=L('locations'),term=L('terminal');
+const calls=L('calls'),docs=L('documents'),ivs=L('interviews'),locs=L('locations'),term=L('terminal');
 const mk=()=>({viewedEvidence:[],solvedQuestions:[],completedDeductions:[],exploredLocations:[],discoveredHotspots:[],askedQuestions:[],presentedClues:[]});
 const add=(a,x)=>{if(x&&!a.includes(x)){a.push(x);return true}return false};
 function actions(s){
   const A=[];
+  for(const call of calls) A.push(['view '+call.id,()=>add(s.viewedEvidence,call.id)]);
   const avail=d=>d.unlockCondition?isConditionMet(d.unlockCondition,s):d.unlockedByDefault!==false;
   for(const d of docs){ if(avail(d)) A.push([`view ${d.id}`,()=>add(s.viewedEvidence,d.id)]);
     if(avail(d)&&s.viewedEvidence.includes(d.id)) for(const h of d.hotspots||[]) A.push([`hotspot ${h.id}`,()=>{let c=add(s.discoveredHotspots,h.id);if(h.resultEvidenceId)c=add(s.viewedEvidence,h.resultEvidenceId)||c;return c}]);}

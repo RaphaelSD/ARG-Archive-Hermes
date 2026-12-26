@@ -60,7 +60,32 @@
         "reaction": "О, это она на фестивале. Видите кольцо? Она его всегда носила.",
         "unlocksQuestionId": "q_maggie_05"
       }
-    ]
+    ],
+    "unlockCondition": {
+      "type": "ANY_OF",
+      "conditions": [
+        {
+          "type": "EVIDENCE_VIEWED",
+          "targetId": "C01"
+        },
+        {
+          "type": "EVIDENCE_VIEWED",
+          "targetId": "D06"
+        },
+        {
+          "type": "EVIDENCE_VIEWED",
+          "targetId": "person:char_maggie"
+        },
+        {
+          "type": "EVIDENCE_VIEWED",
+          "targetId": "clue_ring_confirmed_stolen"
+        },
+        {
+          "type": "EVIDENCE_VIEWED",
+          "targetId": "clue_strange_man_festival"
+        }
+      ]
+    }
   },
   {
     "id": "I02",
@@ -249,7 +274,7 @@
       },
       {
         "id": "q_julia_02",
-        "text": "В рапорте сказано, что дверь была заперта снаружи, а ключа в номере не нашли. Вы входили раньше?",
+        "text": "В рапорте сказано, что дверь была заперта снаружи, а ключа Клары в номере не нашли. Вы входили раньше?",
         "answer": "(Пауза.) Да. Около без двадцати восемь. Мне по ошибке передали бельё для двенадцатого, я решила занести. Увидела её и убежала, сказала управляющему. Он велел подождать и звонить в полицию. Я боялась, что подумают, будто я что-то взяла. Я ничего не трогала.",
         "unlockCondition": {
           "type": "CLUE_PRESENTED",

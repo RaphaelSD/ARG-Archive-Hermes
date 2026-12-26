@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useEscape } from './use-escape';
 import { useRouter } from 'next/navigation';
 import {
   Lock,
@@ -32,6 +33,7 @@ export default function ArchiveHome() {
     Object.fromEntries(FREE_CASE_IDS.map((id) => [id, true]))
   );
 
+  useEscape(!!teaserCase, () => setTeaserCase(null));
   const [resetNotice, setResetNotice] = useState(false);
 
   const isDevMode = process.env.NODE_ENV === 'development';
@@ -157,6 +159,7 @@ export default function ArchiveHome() {
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                 Изучайте документы, сопоставляйте улики, биллинг и показания свидетелей, чтобы восстановить картину событий.
               </p>
+              <p className="mt-3 text-sm text-zinc-300">Бесплатное демо без регистрации. В деле есть описание убийства и фотографии постановочного места преступления.</p>
               <Link
                 href="/about"
                 className="mt-6 inline-block border border-border bg-secondary/70 px-5 py-2.5 label-xs text-foreground transition-colors hover:border-primary/60 hover:text-primary"

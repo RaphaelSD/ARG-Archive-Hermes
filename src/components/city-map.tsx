@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from './use-escape';
 import { useState } from 'react';
 import { 
   MapPin, 
@@ -127,6 +128,7 @@ export function CityMap({
     allLocations.find((l) => l.current)?.id ?? allLocations[0]?.id ?? 'archive'
   );
   const [inspectingScene, setInspectingScene] = useState<boolean>(false);
+  useEscape(inspectingScene, () => setInspectingScene(false), true);
 
   const selected = allLocations.find((l) => l.id === active) || allLocations[0]!;
 

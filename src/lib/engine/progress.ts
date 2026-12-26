@@ -79,3 +79,16 @@ export function unpackProgress(data: ReturnType<typeof packProgress>): Investiga
     notes: Array.isArray(data.notes) ? data.notes : [],
   };
 }
+
+// Leave profile saves and unrelated localStorage keys intact.
+export function clearGuestCase(caseId: string) {
+  for (const name of ['case_state', 'timer_end', 'terminal_solved', 'player_notes', 'deduction_picks',
+    'unlocked_docs', 'completed_deductions', 'finale_active', 'case_notes']) {
+    localStorage.removeItem(`arg_${name}_${caseId}`);
+  }
+  if (caseId === 'case-001') {
+    for (const key of ['arg_case_001_status', 'arg_case_status_001', 'arg_case_state_001_completed']) {
+      localStorage.removeItem(key);
+    }
+  }
+}

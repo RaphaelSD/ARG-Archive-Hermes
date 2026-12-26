@@ -3,8 +3,7 @@ export const FREE_CASE_IDS = ['001'];
 
 // Цены платных дел в рублях. Дела без цены купить нельзя (демо или ещё не выпущены).
 export const CASE_PRICES_RUB: Record<string, number> = {
-  '002': 299,
-  '003': 299,
+  // Демо бесплатно. Добавлять цены только для готовых к продаже эпизодов.
 };
 
 export type PaymentProvider = 'yookassa' | 'mock';
@@ -22,7 +21,7 @@ export function isYooKassaConfigured() {
 }
 
 export function isMockPaymentEnabled() {
-  return process.env.PAYMENT_MOCK_ENABLED === 'true';
+  return process.env.NODE_ENV === 'development' && process.env.PAYMENT_MOCK_ENABLED === 'true';
 }
 
 export function getActivePaymentProvider(): PaymentProvider | null {

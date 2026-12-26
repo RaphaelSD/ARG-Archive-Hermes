@@ -14,7 +14,7 @@ const nav = [
   { href: '/about', label: 'О проекте' },
 ] as const;
 
-export function SiteHeader() {
+export function SiteHeader({ allowLogin }: { allowLogin: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -40,10 +40,10 @@ export function SiteHeader() {
   };
 
   useEffect(() => {
-    if (!pathname?.startsWith('/cases')) {
+    if (allowLogin && !pathname?.startsWith('/cases')) {
       fetchCurrentUser();
     }
-  }, [pathname]);
+  }, [pathname, allowLogin]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -146,7 +146,7 @@ export function SiteHeader() {
           </nav>
 
           {/* User profile / Login control */}
-          <div className="relative ml-auto lg:ml-0" ref={menuRef}>
+          {allowLogin && <div className="relative ml-auto lg:ml-0" ref={menuRef}>
             {user ? (
               <button
                 type="button"
@@ -155,7 +155,7 @@ export function SiteHeader() {
                 title="Профиль оператора ОВР"
               >
                 <ShieldCheck className="size-4 text-primary" />
-                <span className="label-xs max-w-[120px] truncate sm:max-w-[180px]">{user.name}</span>
+                <span className="label-xs max-w-[120px] truncate sm:max-w-[180px]">{user.name || "Мой профиль"}</span>
                 <span className="hidden sm:inline border border-primary/60 px-1 py-0.2 font-mono text-[9px] uppercase tracking-wider text-primary">
                   ОВР
                 </span>
@@ -202,7 +202,7 @@ export function SiteHeader() {
                 </div>
               </div>
             )}
-          </div>
+          </div>}
         </div>
 
         <nav className="flex gap-5 overflow-x-auto border-t border-border/60 px-4 py-2 lg:hidden">
@@ -215,11 +215,11 @@ export function SiteHeader() {
       </header>
 
       {/* Auth modal */}
-      <AuthModal
+      {allowLogin && isAuthModalOpen && <AuthModal
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
         onAuthSuccess={handleAuthSuccess}
-      />
+      />}
     </>
   );
 }

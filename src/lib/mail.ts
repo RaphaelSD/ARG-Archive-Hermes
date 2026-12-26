@@ -5,7 +5,7 @@ export function isMailConfigured() {
 }
 
 export function isDevCodeDisplayEnabled() {
-  return process.env.AUTH_DEV_SHOW_CODE === 'true';
+  return process.env.NODE_ENV === 'development' && process.env.AUTH_DEV_SHOW_CODE === 'true';
 }
 
 let transporter: nodemailer.Transporter | null = null;
