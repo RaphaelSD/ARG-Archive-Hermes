@@ -110,7 +110,7 @@
     "id": "P04",
     "type": "photo",
     "title": "Фото: Входная дверь номера 12",
-    "description": "Замок без следов взлома, обычный ковролин.",
+    "description": "Дверь номера 12 со стороны коридора. На замке и дверной коробке нет следов взлома.",
     "content": "/images/case-001/photo_door_room12.jpg",
     "isInspectMode": false,
     "unlockedByDefault": true,

@@ -67,15 +67,16 @@ export function InvestigativeTerminal({
     const input = (answers[q.id] ?? '').trim().toLowerCase();
     if (!input) return;
 
-    const normalized = input
-      .replace(/[.!?]+$/, '')
-      .trim()
-      .replace(/\s+/g, ' ');
-    const isMatch = q.acceptedKeywords.some((kw) =>
-      q.id === 'Q01'
-        ? normalized === kw.toLowerCase()
-        : normalized.split(/\s+/).some((word) => word.startsWith(kw.toLowerCase())),
-    );
+    // A keyword alone also matches its negation («не кольцо»).
+    const normalize = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/ё/g, 'е')
+        .replace(/[^а-яa-z0-9]+/g, ' ')
+        .trim()
+        .replace(/^это /, '');
+    const normalized = normalize(input);
+    const isMatch = q.acceptedKeywords.some((kw) => normalized === normalize(kw));
 
     if (isMatch) {
       const updated = Array.from(new Set([...solvedIds, q.id]));
@@ -101,7 +102,7 @@ export function InvestigativeTerminal({
         ...prev,
         [q.id]: {
           status: 'wrong',
-          message: 'Несоответствие материалам дела. Перепроверьте протоколы, записи и детализацию звонков.',
+          message: 'Проверьте вывод по материалам дела. Введите короткий ответ без пояснений.',
         },
       }));
     }
@@ -285,7 +286,7 @@ export function InvestigativeTerminal({
         )}
       </section>
       <section>
-        <h3>Хронология</h3>
+        <h3>Проверка выводов</h3>
         {!questions.length && (
           <p>
             Чтобы проверить версию, изучите журнал гостиницы. Сверьте показания портье и Вэйла с другими
@@ -314,11 +315,19 @@ export function InvestigativeTerminal({
                 >
                   <input
                     autoComplete="off"
-                    aria-label="Ответ по хронологии"
+                    aria-label={q.question}
                     placeholder="Ваш ответ"
                     maxLength={120}
                     value={answers[q.id] ?? ''}
-                    onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setAnswers((prev) => ({ ...prev, [q.id]: value }));
+                      setFeedback((prev) => {
+                        const next = { ...prev };
+                        delete next[q.id];
+                        return next;
+                      });
+                    }}
                   />
                   <button type="submit">Проверить</button>
                 </form>

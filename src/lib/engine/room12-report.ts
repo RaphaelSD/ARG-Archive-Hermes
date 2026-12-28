@@ -7,6 +7,19 @@ function normalize(value: string) {
     .trim();
 }
 
+function matchesCause(input: string) {
+  const cause = input
+    .replace(/^(?:причина смерти|клара умерла|клара погибла|смерть наступила|умерла|погибла) /, '')
+    .replace(/^от /, '');
+  if (/^(?:клару |ее |клара )?(?:была )?(?:задушили|задушена)(?: руками)?$/.test(cause)) return true;
+  if (/^(?:удушени[ея](?: руками)?|удушье|удушья)$/.test(cause)) return true;
+  // Accept the examiner's own wording as well as the short cause of death.
+  const asphyxia = /^(?:(?:механическ(?:ая|ой)|странгуляционн(?:ая|ой)) )?асфикси[яи]/;
+  if (cause.match(asphyxia)?.[0] === cause) return true;
+  const detail = cause.replace(asphyxia, '').replace(/^ (?:в результате |из за |от )?/, '');
+  return /^(?:сдавлени[ея]|сдавливани[ея]) шеи(?: тупым предметом)?$/.test(detail);
+}
+
 export const reportQuestions = [
   {
     text: 'От чего погибла Клара?',
@@ -14,10 +27,7 @@ export const reportQuestions = [
     source: 'D02',
     label: 'Акт вскрытия',
     hint: 'Назовите причину смерти из заключения эксперта.',
-    accepts: (s: string) =>
-      /^(?:(?:причина смерти|клара умерла|клара погибла|смерть наступила|умерла|погибла) )?(?:от )?(?:(?:механическ(?:ая|ой) |странгуляционн(?:ая|ой) )?асфикси[яи]|удушени[ея]|удушье|удушья|сдавлени[ея] шеи|сдавливани[ея] шеи|удушени[ея] руками|(?:клару |ее |клара )?(?:была )?(?:задушили|задушена|задушена руками))$/.test(
-        s,
-      ),
+    accepts: matchesCause,
   },
   {
     text: 'Какое украшение Клара обычно носила на правой руке?',

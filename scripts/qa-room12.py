@@ -6,6 +6,57 @@ from playwright.sync_api import sync_playwright, expect
 URL = "http://127.0.0.1:3000"
 
 
+def check_gallery(browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 720})
+    page.goto(URL + "/cases/001", wait_until="networkidle")
+    field = page.get_by_placeholder("Поиск по делу")
+
+    def search(text):
+        field.fill(text)
+        field.press("Enter")
+
+    search("Pinecrest")
+    for spot in ["Зеркало", "Тумбочка"]:
+        page.get_by_title("Осмотреть: " + spot).click()
+        page.keyboard.press("Escape")
+    search("D02")
+    page.get_by_role("button", name="Снимок руки", exact=True).click()
+    search("P08")
+    search("P01")
+    expect(page.locator(".pager")).to_contain_text("1/8")
+    photo = page.locator("#case-viewer .photo img")
+    for width, height in [(1440, 720), (390, 844), (320, 568), (844, 390)]:
+        page.set_viewport_size({"width": width, "height": height})
+        for code in ["P01", "P02", "P03", "P04", "P06", "P07", "P08", "P09"]:
+            search(code)
+            expect(page.locator(".viewer-title small")).to_have_text(code)
+            expect(page.locator("#case-viewer .photo")).to_have_attribute("style", re.compile("--ratio"))
+            photo.evaluate("img => img.decode()")
+            expect(photo).to_be_visible()
+            w, h, ratio = photo.evaluate("img => [img.width, img.height, img.naturalWidth / img.naturalHeight]")
+            assert abs(w - h * ratio) < 3, (width, code, "stretched")
+            if width == 1440 and code == "P01":
+                assert w > 730, "Photo is too small for the desk"
+            page.get_by_role("button", name="Осмотреть", exact=True).click()
+            zoom = page.locator("dialog .zoom-viewport")
+            image = zoom.locator("img")
+            expect(zoom.locator(".photo")).to_have_attribute("style", re.compile("--ratio"))
+            image.evaluate("img => img.decode()")
+            fitted = image.bounding_box()["width"]
+            assert fitted >= w - 2, (width, code, "inspection shrank the image")
+            page.get_by_role("button", name="Увеличить", exact=True).click()
+            expect(page.locator("dialog .zoom-bar")).to_contain_text("150%")
+            enlarged = image.bounding_box()
+            area = zoom.bounding_box()
+            assert abs(enlarged["width"] - fitted * 1.5) < 3, (width, code, "incorrect zoom", enlarged, fitted, area)
+            for axis, size in [("x", "width"), ("y", "height")]:
+                assert abs(enlarged[axis] + enlarged[size]/2 - area[axis] - area[size]/2) < 3, (width, code, "zoom drift", enlarged, area)
+            page.keyboard.press("Escape")
+            expect(zoom).to_have_count(0)
+    page.close()
+    print("All eight photos, fit and centered zoom passed")
+
+
 def run(browser, width, account=False):
     context = browser.new_context(viewport={"width": width, "height": 900})
     page = context.new_page()
@@ -239,6 +290,18 @@ def run(browser, width, account=False):
     expect(page.get_by_role("dialog")).to_have_count(0)
     print("phone, conditional witness and transcript passed")
     tag("опись")
+    tag("D02")
+    click("ТЕРМИНАЛ")
+    for prompt, wrong, correct in [
+        ("Какой предмет Клары", "не кольцо", "Серебряное кольцо."),
+        ("Что в номере", "не ткань", "Черная ткань на зеркале"),
+    ]:
+        answer = page.get_by_placeholder("Ваш ответ").and_(page.get_by_label(re.compile(prompt)))
+        submit(answer, wrong)
+        expect(answer).to_be_visible()
+        submit(answer, correct)
+        expect(answer).to_have_count(0)
+    close()
     click("Дневник")
     page.locator("textarea").fill("Проверить запись в журнале")
     click("Дневник")
@@ -396,6 +459,7 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = (pw.webkit.launch() if os.getenv("TEST_WEBKIT") == "1"
                    else pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH")))
+        check_gallery(browser)
         run(browser, 1440)
         run(browser, 390)
         if os.getenv("TEST_LOCAL_LOGIN") == "1":

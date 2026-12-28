@@ -921,7 +921,7 @@ export default function CaseInvestigationLayout({
               <div className="sheet-scroll">
                 {isPhoto ? (
                   <>
-                    {photo(inspect)}
+                    <div className="photo-frame">{photo(inspect)}</div>
                     <p className="caption">{currentItem.description}</p>
                     {currentItem.source && (
                       <p className="credit">
