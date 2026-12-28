@@ -13,7 +13,6 @@ import {
   ChevronDown,
   ChevronLeft,
   Search,
-  ArrowRight,
   Lightbulb,
   BookText,
   Columns,
@@ -363,10 +362,11 @@ export default function CaseInvestigationLayout({
         .replace(/брикс/g, 'брукс')
         .replace(/[.,!?]+$/, '')
         .replace(/\s+/g, ' ');
+    // Accept the location as printed in the patrol report, including its floor and room.
     const query = normalize(input)
       .replace(/^(?:комната|номер)?\s*№?\s*12$/, 'номер 12')
-      .replace(/^(?:гостиница|отель)\s+[«"]?(?:pinecrest|пайнкрест)[»"]?$/, 'pinecrest')
-      .replace(/^([рд])(\d{2})$/, (_, letter, num) => (letter === 'р' ? 'p' : 'd') + num);
+      .replace(/^(?:место:\s*)?(?:(?:гостиница|отель)\s+)?[«"]?(?:pinecrest|пайнкрест)[»"]?(?:,?\s+второй этаж)?(?:,?\s+(?:(?:комната|номер)\s*)?№?\s*12)?$/, 'pinecrest')
+      .replace(/^([pрdд])\s*[-№]?\s*(\d{2})$/, (_, letter, num) => ('рp'.includes(letter) ? 'p' : 'd') + num);
     if (!query) {
       setUnlockFeedback({ message: 'Введите фамилию, место или номер из документа.', type: 'info' });
       unlockInputRef.current?.focus();
@@ -525,6 +525,8 @@ export default function CaseInvestigationLayout({
   const porterChecked = state.viewedEvidence.includes('clue_porter_slept');
   const thomasChecked = state.viewedEvidence.includes('clue_thomas_left_bar');
   const timelineSolved = state.solvedQuestions.includes('Q01');
+  const roomDetails = Number(isDocUnlocked('P02')) + Number(isDocUnlocked('P03'));
+  const inspectingRoom = currentItem.id === 'P01' && roomDetails < 2;
   const task = (() => {
     if (canFinish)
       return {
@@ -532,71 +534,89 @@ export default function CaseInvestigationLayout({
           ? 'Демо пройдено. Вы можете вернуться к итогам.'
           : 'Обе архивные карточки найдены. Заполните итоговый отчёт.',
         hint: 'Ответы можно сверить с документами прямо из формы отчёта.',
+        label: completed ? 'К итогам' : 'К отчёту',
         go: () => (completed ? setReviewing(false) : setReportOpen(true)),
       };
-    if (!state.viewedEvidence.includes('P01'))
+    if (!state.viewedEvidence.includes('P01') && !inspectingRoom)
       return {
-        text: 'Найдите снимки по названию гостиницы или номеру комнаты из рапорта.',
-        hint: 'Поле поиска принимает названия, фамилии и номера материалов. Для начала подойдёт Pinecrest.',
-        go: () => unlockInputRef.current?.focus(),
+        text: 'Прочитайте рапорт и откройте снимок места происшествия.',
+        hint: 'Фото можно открыть кнопкой над рапортом или найти по названию гостиницы.',
+        label: 'Открыть фото',
+        go: () => searchCase('номер 12'),
       };
-    if (!isDocUnlocked('P02') || !isDocUnlocked('P03'))
+    if (roomDetails < 2)
       return {
-        text: 'Какие детали в номере выглядят так, будто их специально оставили на виду?',
-        hint: 'Откройте общий снимок номера и нажмите на обе отметки.',
+        text: inspectingRoom
+          ? roomDetails === 0
+            ? 'Что в номере выглядит странно? Нажмите на любую из двух отметок.'
+            : 'Осмотрите вторую отметку на снимке.'
+          : roomDetails === 1
+            ? 'В «Фотографиях» появился крупный план. Вернитесь к общему снимку.'
+            : 'На общем снимке номера есть две отметки. Осмотрите обе.',
+        hint: 'Нажмите на отметку, чтобы открыть деталь крупным планом. К общему снимку можно вернуться клавишей Esc.',
+        label: 'К снимку',
         go: () => readFile('P01'),
       };
     if (!journalRead)
       return {
         text: 'Кто мог попасть на второй этаж? Проверьте записи ночной смены.',
         hint: 'В материалах гостиницы есть журнал регистрации. Его можно найти по слову «журнал».',
+        label: 'К журналу',
         go: () => readFile('D04'),
       };
     if (!porterChecked)
       return {
         text: 'Можно ли доверять записи об обходе в 01:20?',
         hint: 'В беседе с портье предъявите журнал регистрации. Уточните, почему запись сделана другой ручкой.',
+        label: 'К опросу',
         go: () => openInterview('I04'),
       };
     if (!thomasChecked && !state.askedQuestions.includes('q_thomas_02'))
       return {
         text: 'Чья версия вечера расходится с журналом гостиницы?',
         hint: 'Расспросите Вэйла о вечере. Сравните его показания со временем возвращения в гостиницу.',
+        label: 'К опросу',
         go: () => openInterview('I03'),
       };
     if (!thomasChecked && !state.exploredLocations.includes('loc_lantern_bar'))
       return {
         text: 'Кто за пределами гостиницы может проверить алиби Вэйла?',
         hint: 'Осмотрите бар The Lantern на карте и прочитайте записку бармена.',
+        label: 'На карту',
         go: () => showMap('loc_lantern_bar'),
       };
     if (!thomasChecked)
       return {
         text: 'Как Вэйл объяснит расхождение с показаниями бармена?',
         hint: 'В разговоре с Вэйлом появился вопрос об отлучке из бара.',
+        label: 'К опросу',
         go: () => openInterview('I03'),
       };
     if (!timelineSolved)
       return {
         text: 'Кого действительно видели у номера после 00:30? Проверьте версию в терминале.',
         hint: 'В разделе «Телефон» проверьте звонок в 00:31. В терминале отделите то, что можно доказать, от предположений.',
+        label: 'В терминал',
         go: () => setActivePanel('terminal'),
       };
     if (!deductionConfirmed && !hasInventory && !knowsMaggie)
       return {
         text: 'Чего не хватает среди вещей Клары?',
         hint: 'Сравните акт вскрытия с описью. Проверьте также запись в блокноте.',
+        label: 'К описи',
         go: () => readFile('D03'),
       };
     if (!deductionConfirmed)
       return {
         text: 'Какие детали могли оставить намеренно? Сопоставьте материалы в «Синтезе улик».',
         hint: 'Откройте «Синтез улик». У каждого вопроса есть отдельная подсказка.',
+        label: 'К синтезу',
         go: () => setSynthesisOpen(true),
       };
     return {
       text: 'Встречались ли эти признаки в других делах? Проверьте архив в терминале.',
       hint: 'В архивном поиске терминала попробуйте сочетание предметов или материал на зеркале.',
+      label: 'В терминал',
       go: () => setActivePanel('terminal'),
     };
   })();
@@ -669,21 +689,24 @@ export default function CaseInvestigationLayout({
   );
   const brief = (
     <div className="brief">
-      <span>
+      <span aria-live="polite">
         <strong>Задача Келлера</strong>
         {task.text}
       </span>
-      <button
-        className="bare"
-        onClick={() => {
-          setDrawer(null);
-          task.go();
-        }}
-        title="Перейти к задаче"
-        aria-label="Перейти к задаче"
-      >
-        <ArrowRight size={19} />
-      </button>
+      {inspectingRoom ? (
+        <span className="photo-count" role="status">{roomDetails} из 2</span>
+      ) : (
+        <button
+          type="button"
+          className="primary"
+          onClick={() => {
+            setDrawer(null);
+            task.go();
+          }}
+        >
+          {task.label}
+        </button>
+      )}
     </div>
   );
   const status = engine.syncError ? (

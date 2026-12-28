@@ -255,8 +255,19 @@
   color: #ff9c8a;
   margin-bottom: 2px;
 }
-.brief button {
-  border: 1px solid #fff7;
+.brief .primary,
+.brief .photo-count {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.brief .primary {
+  padding: 8px 12px;
+  min-height: 40px;
+}
+.brief .photo-count {
+  font-weight: 700;
+  color: #ffb6a7;
 }
 #case-viewer {
   display: flex;

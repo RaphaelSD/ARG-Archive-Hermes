@@ -6,6 +6,37 @@ from playwright.sync_api import sync_playwright, expect
 URL = "http://127.0.0.1:3000"
 
 
+def check_first_steps(browser, width):
+    page = browser.new_page(viewport={"width": width, "height": 844})
+    page.goto(URL + "/cases/001", wait_until="networkidle")
+    brief = page.locator(".brief, .case-brief")
+    start = brief.get_by_role("button", name="Открыть фото", exact=True)
+    expect(start).to_be_in_viewport()
+    start.click()
+    expect(brief).to_contain_text("0 из 2")
+    page.locator("#case-viewer img").first.evaluate("image => image.decode()")
+    expect(brief).to_be_in_viewport(ratio=0.95)
+    mirror = page.get_by_title("Осмотреть: Зеркало")
+    expect(mirror).to_be_in_viewport()
+    mirror.click()
+    back = brief.get_by_role("button", name="К снимку", exact=True)
+    expect(back).to_be_in_viewport()
+    back.click()
+    expect(brief).to_contain_text("1 из 2")
+    page.get_by_title("Осмотреть: Тумбочка").click()
+    expect(brief.get_by_role("button", name="К журналу")).to_be_visible()
+    if width >= 1024:
+        field = page.get_by_placeholder("Поиск по делу")
+        for text in ["Место: Гостиница Pinecrest, второй этаж, номер 12.", "Пайнкрест 12", "Р-01"]:
+            field.fill(text)
+            field.press("Enter")
+            expect(mirror).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(mirror).not_to_be_visible()
+    page.close()
+    print("First steps passed", width)
+
+
 def check_gallery(browser):
     page = browser.new_page(viewport={"width": 1440, "height": 720})
     page.goto(URL + "/cases/001", wait_until="networkidle")
@@ -460,6 +491,8 @@ if __name__ == "__main__":
         browser = (pw.webkit.launch() if os.getenv("TEST_WEBKIT") == "1"
                    else pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH")))
         check_gallery(browser)
+        for width in [1440, 390, 320]:
+            check_first_steps(browser, width)
         run(browser, 1440)
         run(browser, 390)
         if os.getenv("TEST_LOCAL_LOGIN") == "1":
