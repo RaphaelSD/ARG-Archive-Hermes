@@ -6,6 +6,37 @@ from playwright.sync_api import sync_playwright, expect
 URL = "http://127.0.0.1:3000"
 
 
+def check_first_steps(browser, width):
+    page = browser.new_page(viewport={"width": width, "height": 844})
+    page.goto(URL + "/cases/001", wait_until="networkidle")
+    brief = page.locator(".brief, .case-brief")
+    start = brief.get_by_role("button", name="Открыть фото", exact=True)
+    expect(start).to_be_in_viewport()
+    start.click()
+    expect(brief).to_contain_text("0 из 2")
+    page.locator("#case-viewer img").first.evaluate("image => image.decode()")
+    expect(brief).to_be_in_viewport(ratio=0.95)
+    mirror = page.get_by_title("Осмотреть: Зеркало")
+    expect(mirror).to_be_in_viewport()
+    mirror.click()
+    back = brief.get_by_role("button", name="К снимку", exact=True)
+    expect(back).to_be_in_viewport()
+    back.click()
+    expect(brief).to_contain_text("1 из 2")
+    page.get_by_title("Осмотреть: Тумбочка").click()
+    expect(brief.get_by_role("button", name="К журналу")).to_be_visible()
+    if width >= 1024:
+        field = page.get_by_placeholder("Поиск по делу")
+        for text in ["Место: Гостиница Pinecrest, второй этаж, номер 12.", "Пайнкрест 12", "Р-01"]:
+            field.fill(text)
+            field.press("Enter")
+            expect(mirror).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(mirror).not_to_be_visible()
+    page.close()
+    print("First steps passed", width)
+
+
 def run(browser, width, account=False):
     context = browser.new_context(viewport={"width": width, "height": 900})
     page = context.new_page()
@@ -31,7 +62,7 @@ def run(browser, width, account=False):
         field.press("Enter")
 
     def tag(value):
-        submit(page.get_by_placeholder("ВВЕДИТЕ ТЕГ"), value)
+        submit(page.get_by_placeholder("Поиск по делу"), value)
 
     def search(value):
         submit(page.get_by_label("Поиск по архиву"), value)
@@ -73,7 +104,7 @@ def run(browser, width, account=False):
     expect(page.get_by_text("Комната 12", exact=True).first).to_be_visible()
     check_width()
     page.locator('a[href="/cases/001"]').first.click()
-    expect(page.get_by_placeholder("ВВЕДИТЕ ТЕГ")).to_be_visible()
+    expect(page.get_by_placeholder("Поиск по делу")).to_be_visible()
     check_width()
     if not account and width == 1440:
         page.evaluate("localStorage.setItem('arg_timer_end_case-001', String(Date.now() - 1000))")
@@ -160,7 +191,7 @@ def run(browser, width, account=False):
     page.keyboard.press("Escape")
     expect(page.locator("#case-viewer h2")).to_contain_text("Часы")
     # Pressing Escape with focus on the search field must also work.
-    page.get_by_placeholder("ВВЕДИТЕ ТЕГ").focus()
+    page.get_by_placeholder("Поиск по делу").focus()
     page.keyboard.down("Escape")
     page.keyboard.down("Escape")
     page.keyboard.up("Escape")
@@ -365,6 +396,8 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = (pw.webkit.launch() if os.getenv("TEST_WEBKIT") == "1"
                    else pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH")))
+        for width in [1440, 390, 320]:
+            check_first_steps(browser, width)
         run(browser, 1440)
         run(browser, 390)
         if os.getenv("TEST_LOCAL_LOGIN") == "1":

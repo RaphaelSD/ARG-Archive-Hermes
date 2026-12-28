@@ -14,7 +14,6 @@ import {
   ChevronLeft,
   Search,
   Crosshair,
-  ArrowRight,
   Lightbulb,
   BookText,
   Columns,
@@ -150,7 +149,7 @@ export default function CaseInvestigationLayout({
       const paging = !fromHotspot && isPhoto(id) && isPhoto(trail[trail.length - 1]);
       return [...(paging ? trail.slice(0, -1) : trail), id];
     });
-    scrollTo('case-viewer');
+    scrollTo(['P01', 'P02', 'P03'].includes(id) ? 'desk' : 'case-viewer');
   };
   const [activeTab, setActiveTab] = useState<'people' | 'keller' | 'diary'>('people');
   const [selectedCharacterId, setSelectedCharacterId] = useState<string>('char_clara');
@@ -373,12 +372,20 @@ export default function CaseInvestigationLayout({
   };
 
   // Ввод ключа / разблокировка
-  const handleUnlockKey = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  const searchCase = (input: string) => {
     const normalize = (value: string) => value.trim().toLowerCase().replace(/ё/g, 'е')
       .replace(/вейл/g, 'вэйл').replace(/мегги/g, 'мэгги').replace(/брикс/g, 'брукс').replace(/[.,!?]+$/, '').replace(/\s+/g, ' ');
-    const query = normalize(keyInput).replace(/^(?:№\s*)?12$/, 'номер 12');
-    if (!query) return;
+    // Accept the location as printed in the patrol report, including its floor and room.
+    const query = normalize(input)
+      .replace(/^(?:комната|номер)?\s*№?\s*12$/, 'номер 12')
+      .replace(/^(?:место:\s*)?(?:(?:гостиница|отель)\s+)?[«"]?(?:pinecrest|пайнкрест)[»"]?(?:,?\s+второй этаж)?(?:,?\s+(?:(?:комната|номер)\s*)?№?\s*12)?$/, 'pinecrest')
+      .replace(/^([pрdд])\s*[-№]?\s*(\d{2})$/, (_, letter, num) => ('рp'.includes(letter) ? 'p' : 'd') + num);
+    if (!query) {
+      setUnlockFeedback({ message: 'Введите фамилию, место или номер из документа.', type: 'info' });
+      unlockInputRef.current?.focus();
+      return;
+    }
+    unlockInputRef.current?.blur();
 
     if (['телефон', 'звонки', 'журнал звонков', 'вызовы'].includes(query)) {
       setKeyInput('');
@@ -417,7 +424,7 @@ export default function CaseInvestigationLayout({
     }
     if (query.length < 3) {
       setUnlockFeedback({
-        message: '[ОТКАЗ В ДОСТУПЕ]: Слишком короткий запрос. Введите ключевое слово из материалов дела.',
+        message: 'Введите фамилию, место или номер материала.',
         type: 'error',
       });
       return;
@@ -428,7 +435,8 @@ export default function CaseInvestigationLayout({
       normalize(doc.title).split(/[^а-яa-z0-9]+/).includes(query) || normalize(doc.title) === query
     );
     const fresh = matches.filter(d => !isDocUnlocked(d.id) && isConditionMet(d.unlockCondition, state));
-    const target = fresh[0] ?? matches.find(d => isDocUnlocked(d.id));
+    const eligible = matches.filter(d => isDocUnlocked(d.id) || fresh.includes(d));
+    const target = eligible.find(d => normalize(d.id) === query || normalize(d.title) === query) ?? eligible[0];
     if (!target) {
       setUnlockFeedback({
         message: matches.length ? 'Нужны дополнительные улики. Проверьте допросы и карту.' : 'Совпадений нет. Попробуйте фамилию, предмет или название места.',
@@ -497,60 +505,81 @@ export default function CaseInvestigationLayout({
   const porterChecked = state.viewedEvidence.includes('clue_porter_slept');
   const thomasChecked = state.viewedEvidence.includes('clue_thomas_left_bar');
   const timelineSolved = state.solvedQuestions.includes('Q01');
+  const roomDetails = Number(isDocUnlocked('P02')) + Number(isDocUnlocked('P03'));
+  const inspectingRoom = currentItem.id === 'P01' && roomDetails < 2;
   const task = (() => {
-    if (!isDocUnlocked('P01')) return {
-      text: 'Где нашли Клару? Введите название гостиницы или номер комнаты из рапорта.',
-      hint: 'Поле поиска принимает названия, фамилии и номера материалов. Для начала подойдёт Pinecrest.',
-      go: () => unlockInputRef.current?.focus(),
-    };
-    if (!isDocUnlocked('P02') || !isDocUnlocked('P03')) return {
-      text: 'Какие детали в номере выглядят так, будто их специально оставили на виду?',
-      hint: 'Откройте общий снимок номера и нажмите на обе отметки.',
-      go: () => readFile('P01'),
-    };
+    if (!state.viewedEvidence.includes('P01') && !inspectingRoom)
+      return {
+        text: 'Прочитайте рапорт и откройте снимок места происшествия.',
+        hint: 'Фото можно открыть кнопкой над рапортом или найти по названию гостиницы.',
+        label: 'Открыть фото',
+        go: () => searchCase('номер 12'),
+      };
+    if (roomDetails < 2)
+      return {
+        text: inspectingRoom
+          ? roomDetails === 0
+            ? 'Что в номере выглядит странно? Нажмите на любую из двух отметок.'
+            : 'Осмотрите вторую отметку на снимке.'
+          : roomDetails === 1
+            ? 'В «Фотографиях» появился крупный план. Вернитесь к общему снимку.'
+            : 'На общем снимке номера есть две отметки. Осмотрите обе.',
+        hint: 'Нажмите на отметку, чтобы открыть деталь крупным планом. К общему снимку можно вернуться клавишей Esc.',
+        label: 'К снимку',
+        go: () => readFile('P01'),
+      };
     if (!journalRead) return {
       text: 'Кто мог попасть на второй этаж? Проверьте записи ночной смены.',
       hint: 'В материалах гостиницы есть журнал регистрации. Его можно найти по слову «журнал».',
+      label: 'К журналу',
       go: () => readFile('D04'),
     };
     if (!porterChecked) return {
       text: 'Можно ли доверять записи об обходе в 01:20?',
       hint: 'В беседе с портье предъявите журнал регистрации. Уточните, почему запись сделана другой ручкой.',
+      label: 'К опросу',
       go: () => openInterview('I04'),
     };
     if (!thomasChecked && !state.askedQuestions.includes('q_thomas_02')) return {
       text: 'Чья версия вечера расходится с журналом гостиницы?',
       hint: 'Расспросите Вэйла о вечере. Сравните его показания со временем возвращения в гостиницу.',
+      label: 'К опросу',
       go: () => openInterview('I03'),
     };
     if (!thomasChecked && !state.exploredLocations.includes('loc_lantern_bar')) return {
       text: 'Кто за пределами гостиницы может проверить алиби Вэйла?',
       hint: 'Осмотрите бар The Lantern на карте и прочитайте записку бармена.',
+      label: 'На карту',
       go: () => setActivePanel('map'),
     };
     if (!thomasChecked) return {
       text: 'Как Вэйл объяснит расхождение с показаниями бармена?',
       hint: 'В разговоре с Вэйлом появился вопрос об отлучке из бара.',
+      label: 'К опросу',
       go: () => openInterview('I03'),
     };
     if (!timelineSolved) return {
       text: 'Кого действительно видели у номера после 00:30?',
       hint: 'В разделе «Телефон» проверьте звонок в 00:31. В терминале отделите то, что можно доказать, от предположений.',
+      label: 'В терминал',
       go: () => setActivePanel('terminal'),
     };
     if (!deductionConfirmed && !hasInventory && !knowsMaggie) return {
       text: 'Чего не хватает среди вещей Клары?',
       hint: 'Сравните акт вскрытия с описью. Проверьте также запись в блокноте.',
+      label: 'К описи',
       go: () => readFile('D03'),
     };
     if (!deductionConfirmed) return {
       text: 'Какие три детали могут связывать это дело с другими?',
       hint: 'Откройте «Синтез улик». У каждого вопроса есть отдельная подсказка.',
+      label: 'К синтезу',
       go: () => setSynthesisOpen(true),
     };
     return {
       text: archiveMatchFound ? 'Сопоставьте архивные карточки и завершите расследование.' : 'Встречались ли эти признаки в других делах?',
       hint: 'В архивном поиске терминала попробуйте сочетание предметов или материал на зеркале.',
+      label: 'В терминал',
       go: () => setActivePanel('terminal'),
     };
   })();
@@ -585,7 +614,7 @@ export default function CaseInvestigationLayout({
   if (!isLoaded) return <div className="p-8 font-mono text-primary">Загрузка материалов дела…</div>;
 
   return (
-    <div className="min-h-screen bg-[#0e1015] text-[#e2e8f0] font-sans antialiased flex flex-col selection:bg-[#c5a059]/30 selection:text-white relative">
+    <div className="min-h-screen [overflow-anchor:none] bg-[#0e1015] text-[#e2e8f0] font-sans antialiased flex flex-col selection:bg-[#c5a059]/30 selection:text-white relative">
       {/* ======================================================== */}
       {/* 1. ВЕРХНИЙ БАР (HEADER)                                  */}
       {/* ======================================================== */}
@@ -794,18 +823,22 @@ export default function CaseInvestigationLayout({
               <div className="flex items-center gap-2 text-xs uppercase font-display tracking-widest text-[#dfbc7a]">
                 <Crosshair size={14}/> Текущая задача
               </div>
-              <p className="mt-1 leading-snug text-[15px] text-zinc-100">{task.text}</p>
+              <p aria-live="polite" className="mt-1 leading-snug text-[15px] text-zinc-100">{task.text}</p>
             </div>
-            <button type="button" onClick={task.go} className="flex items-center gap-1 p-2 text-sm text-primary hover:text-white" aria-label="Перейти к задаче">
-              <span className="hidden sm:block">Перейти</span><ArrowRight size={17}/>
-            </button>
+            {inspectingRoom ? (
+              <span className="shrink-0 text-sm font-bold text-[#dfbc7a]" role="status">{roomDetails} из 2</span>
+            ) : (
+              <button type="button" onClick={task.go} className="shrink-0 rounded-sm bg-[#dfbc7a] px-3 py-2.5 text-sm font-bold text-black hover:bg-[#efd4a0]">
+                {task.label}
+              </button>
+            )}
           </div>
           <div className="flex flex-wrap items-stretch gap-2">
-            <form onSubmit={handleUnlockKey} className="flex flex-auto items-center bg-[#0a0d12] border border-white/15 focus-within:border-primary">
+            <form onSubmit={(event) => { event.preventDefault(); searchCase(keyInput); }} className="flex flex-auto items-center bg-[#0a0d12] border border-white/15 focus-within:border-primary">
               <Search size={16} className="mx-3 shrink-0 text-zinc-400"/>
               <input ref={unlockInputRef} type="text" autoComplete="off" maxLength={90} aria-label="Поиск по материалам и людям"
                 value={keyInput} onChange={e => { setKeyInput(e.target.value); setUnlockFeedback(null); }}
-                placeholder="ВВЕДИТЕ ТЕГ" className="min-w-0 w-24 flex-1 bg-transparent py-2 text-base outline-none placeholder:text-xs placeholder:tracking-wider placeholder:text-zinc-400"/>
+                placeholder="Поиск по делу" className="min-w-0 w-24 flex-1 bg-transparent py-2 text-base outline-none placeholder:text-xs placeholder:tracking-wider placeholder:text-zinc-400"/>
               <button type="submit" className="bg-[#ceab6b] self-stretch px-4 font-display uppercase tracking-wide text-sm text-black hover:bg-[#e8c07b]">Найти</button>
             </form>
             <button id="synthesis" type="button" onClick={() => deductionConfirmed ? setActivePanel('terminal') : setSynthesisOpen(true)}
