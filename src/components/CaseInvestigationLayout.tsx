@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 
 
+import { CasePhone } from './case-phone';
 import { Room12Synthesis, orderPicks } from './room12-synthesis';
 import { useEscape } from './use-escape';
 import { useCaseEngine } from '@/lib/engine/useCaseEngine';
@@ -92,6 +93,13 @@ export type CaseCharacter = {
   linkedEvidence?: string[];
 };
 
+const deskTools = [
+  { id: 'phone', label: 'ТЕЛЕФОН', icon: Phone },
+  { id: 'interviews', label: 'ДОПРОСЫ', icon: User },
+  { id: 'map', label: 'КАРТА', icon: MapPin },
+  { id: 'terminal', label: 'ТЕРМИНАЛ', icon: Terminal },
+] as const;
+
 const TOTAL_INVESTIGATION_TIME = 20 * 60; // 20 минут в секундах (1200 сек)
 
 const FINALE_TEXT_PARAGRAPHS = [
@@ -124,17 +132,24 @@ export default function CaseInvestigationLayout({
   // ==========================================================
 
   const firstId = caseFile.intro?.startingClues?.[0]?.evidenceId ?? caseFile.documents[0]?.id ?? 'D01';
-  const [selectedItemId, selectItem] = useState(firstId);
-  const photoReturn = useRef(firstId);
+  const [materialTrail, setMaterialTrail] = useState([firstId]);
+  const selectedItemId = materialTrail[materialTrail.length - 1];
   const scrollTo = (id: string) => requestAnimationFrame(() => {
     const target = document.getElementById(id);
     if (target && (window.innerWidth < 1024 || target.getBoundingClientRect().top < 56)) {
       target.scrollIntoView({ block: 'start' });
     }
   });
-  const setSelectedItemId = (id: string) => {
-    if (!photosList.some(photo => photo.id === selectedItemId)) photoReturn.current = selectedItemId;
-    selectItem(id);
+  const openMaterial = (id: string, fromHotspot = false) => {
+    setMaterialTrail(trail => {
+      // Reopening an earlier item unwinds the trail. Paging through photos
+      // stays in one gallery, while a close-up has its own return point.
+      const previous = trail.indexOf(id);
+      if (previous >= 0) return trail.slice(0, previous + 1);
+      const isPhoto = (item: string) => photosList.some(photo => photo.id === item);
+      const paging = !fromHotspot && isPhoto(id) && isPhoto(trail[trail.length - 1]);
+      return [...(paging ? trail.slice(0, -1) : trail), id];
+    });
     scrollTo('case-viewer');
   };
   const [activeTab, setActiveTab] = useState<'people' | 'keller' | 'diary'>('people');
@@ -142,7 +157,7 @@ export default function CaseInvestigationLayout({
 
   const [synthesisOpen, setSynthesisOpen] = useState(false);
   const [peopleOpen, setPeopleOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState<string[]>(['Звонки', 'Планы']);
+  const [collapsed, setCollapsed] = useState<string[]>(['Планы']);
 
   // Поиск и ввод ключей разблокировки
   const [keyInput, setKeyInput] = useState('');
@@ -162,7 +177,7 @@ export default function CaseInvestigationLayout({
   // Игровой движок: допросы, карта, терминал, хотспоты. Хранит состояние расследования
   // (просмотренные улики, заданные вопросы, исследованные места) и проверяет условия разблокировки.
   const engine = useCaseEngine({ caseFile, userId });
-  const [activePanel, setActivePanel] = useState<'interviews' | 'map' | 'terminal' | null>(null);
+  const [activePanel, setActivePanel] = useState<typeof deskTools[number]['id'] | null>(null);
   const [activeInterviewId, setActiveInterviewId] = useState<string | null>(null);
 
   // ----------------------------------------------------------
@@ -238,24 +253,20 @@ export default function CaseInvestigationLayout({
     hotspots: d.hotspots?.map(h => ({ ...h, name: h.title, x: h.x * 100, y: h.y * 100 })),
   })), [caseFile.documents]);
 
-  // Звонки (из calls.json или caseFile)
-  const allCalls: CaseMaterial[] = useMemo(() => {
-    const raw = caseFile.callLog?.rows ?? [];
-    return raw.map((c, index) => ({
-      id: c.id ?? `call-${index}`,
-      type: 'call' as const,
-      kind: 'call' as const,
-      title: `Звонок: ${c.time || c.number}`,
-      date: `${c.date}.1999, ${c.time}`,
-      author: 'АТС Pinecrest',
-      source: 'Выписка телефонных соединений',
-      caller: c.caller || c.number,
-      recipient: c.recipient,
-      duration: c.duration,
-      summary: c.summary,
-      content: `ВЫПИСКА АТС // ${c.date}.1999\nВремя: ${c.time}\nНомер: ${c.number}\nНаправление: ${c.type || '—'}\nАбонент: ${c.caller || '—'} -> ${c.recipient || '—'}\nДлительность: ${c.duration || '—'}\nСтатус: ${c.status === 'UNANSWERED' ? 'без ответа' : 'соединение установлено'}\n\nСВОДКА:\n${c.summary || 'Нет комментариев'}`,
-    }));
-  }, [caseFile?.callLog?.rows]);
+  const callLog = caseFile.callLog?.rows ?? [];
+  const phoneRows = callLog.filter(c => isConditionMet(c.unlockCondition, state));
+  const allCalls: CaseMaterial[] = phoneRows.map(c => ({
+    id: c.id!,
+    kind: 'call',
+    title: `Звонок в ${c.time}`,
+    date: `${c.date}.1999`,
+    content: `${c.caller} → ${c.recipient}\n${c.number} · ${c.time}\nВремя на линии — ${c.duration}\nСтатус — ${c.status === 'UNANSWERED' ? 'без ответа' : 'соединение установлено'}\n\n${c.summary}`,
+  }));
+  const knowsMaggie = engine.availableInterviews.some(i => i.id === 'I01');
+  const hasInventory = state.viewedEvidence.includes('D03');
+  const hasStationLog = state.viewedEvidence.includes('D06');
+  const stationLead = (hasInventory || hasStationLog) && !knowsMaggie;
+  const phoneNote = hasInventory ? allDocuments.find(d => d.id === 'D03')?.description : undefined;
 
   const allPeople = caseFile.people ?? [];
   const timelineEntries = caseFile.timeline.filter(t => isConditionMet(t.unlockCondition, state));
@@ -275,7 +286,7 @@ export default function CaseInvestigationLayout({
   const openEvidenceFromPanel = (evidenceId: string) => {
     if (isDocUnlocked(evidenceId)) {
       setUnlockFeedback(null);
-      setSelectedItemId(evidenceId);
+      openMaterial(evidenceId);
       setActivePanel(null);
     } else {
       setUnlockFeedback({ message: 'Этот материал пока недоступен. Продолжайте расследование.', type: 'info' });
@@ -305,6 +316,7 @@ export default function CaseInvestigationLayout({
   // Interview availability isn't evidence of someone's identity. A surname lookup
   // records a single dossier, never a whole document or another person's interview.
   const knownPeople = allPeople.filter(person =>
+    person.id === 'char_maggie' ? knowsMaggie :
     ['char_clara', 'char_julia'].includes(person.id) ||
     state.viewedEvidence.includes('person:' + person.id) ||
     person.linkedEvidence?.some(id => state.viewedEvidence.includes(id))
@@ -318,6 +330,20 @@ export default function CaseInvestigationLayout({
     setSelectedCharacterId(id);
     setActiveTab('people');
     scrollTo('dossier');
+  };
+  const readFile = (id: string) => {
+    const document = allDocuments.find(d => d.id === id);
+    if (document && !isDocUnlocked(id)) {
+      if (!isConditionMet(document.unlockCondition, state)) return;
+      engine.unlockDocuments([id]);
+    }
+    setActivePanel(null);
+    setUnlockFeedback(null);
+    openMaterial(id);
+  };
+  const openInterview = (id: string) => {
+    setActiveInterviewId(id);
+    setActivePanel('interviews');
   };
   const deductionCandidates = allDocuments.filter(d => isDocUnlocked(d.id));
   const deductionConfirmed = engine.isArchiveUnlocked;
@@ -350,22 +376,43 @@ export default function CaseInvestigationLayout({
   const handleUnlockKey = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const normalize = (value: string) => value.trim().toLowerCase().replace(/ё/g, 'е')
-      .replace(/вейл/g, 'вэйл').replace(/[.,!?]+$/, '').replace(/\s+/g, ' ');
+      .replace(/вейл/g, 'вэйл').replace(/мегги/g, 'мэгги').replace(/брикс/g, 'брукс').replace(/[.,!?]+$/, '').replace(/\s+/g, ' ');
     const query = normalize(keyInput).replace(/^(?:№\s*)?12$/, 'номер 12');
     if (!query) return;
 
+    if (['телефон', 'звонки', 'журнал звонков', 'вызовы'].includes(query)) {
+      setKeyInput('');
+      setActivePanel('phone');
+      return;
+    }
     const person = allPeople.find(p => {
       if (p.id === 'char_unknown') return false;
       const name = normalize(p.name);
       const tokens = name.split(' ');
       return tokens.includes(query) || name === query || tokens.reverse().join(' ') === query;
     });
+    if (person?.id === 'char_maggie' && !knowsMaggie) {
+      setUnlockFeedback({ message: 'Контакт не подтверждён. Проверьте записи среди личных вещей Клары.', type: 'info' });
+      return;
+    }
     if (person) {
       markEvidenceViewed('person:' + person.id);
       showPerson(person.id);
       setPeopleOpen(true);
       setKeyInput('');
       setUnlockFeedback({ message: 'Открыто досье · ' + person.name, type: 'success' });
+      return;
+    }
+    if (query === 'таксофон' || query.includes('автостанци')) {
+      setKeyInput('');
+      if (hasStationLog) readFile('D06');
+      else if (engine.availableLocations.some(l => l.id === 'loc_bus_booth')) setActivePanel('map');
+      else setUnlockFeedback({ message: 'Проверьте вещи Клары или выясните, куда она направилась с фестиваля.', type: 'info' });
+      return;
+    }
+    if (phoneRows.some(row => row.time === query || (row.number.includes('-') && row.number === query))) {
+      setKeyInput('');
+      setActivePanel('phone');
       return;
     }
     if (query.length < 3) {
@@ -396,7 +443,7 @@ export default function CaseInvestigationLayout({
         (name === 'Документы' && d.kind === 'document')
       )));
     }
-    setSelectedItemId(target.id);
+    openMaterial(target.id);
     setKeyInput('');
     setUnlockFeedback(fresh.length > 1 ? {
       message: `Новых материалов — ${fresh.length}. Неизученные отмечены точкой.`,
@@ -416,14 +463,12 @@ export default function CaseInvestigationLayout({
           type: 'success',
         });
       }
-      photoReturn.current = selectedItemId;
-      setSelectedItemId(targetId);
+      openMaterial(targetId, true);
       return;
     }
 
     if (hotspot.targetPhotoId) {
-      photoReturn.current = selectedItemId;
-      setSelectedItemId(hotspot.targetPhotoId);
+      openMaterial(hotspot.targetPhotoId, true);
       return;
     }
 
@@ -447,51 +492,88 @@ export default function CaseInvestigationLayout({
   const currentPhotoIndex = unlockedPhotos.findIndex((p) => p.id === currentItem.id);
 
   const comparison = unlockedPhotos.find(p => p.id !== currentItem.id);
-  const objective = !isDocUnlocked('P01') ? 'Прочитайте рапорт. Введите название гостиницы или номер комнаты в консоль.'
-    : !isDocUnlocked('P02') || !isDocUnlocked('P03') ? 'Осмотрите обе отметки на общем снимке номера.'
-    : !isDocUnlocked('D04') ? 'Найдите в консоли журнал портье. Сверьте время визитов с показаниями.'
-    : !state.viewedEvidence.includes('D04') ? 'Прочитайте журнал регистрации гостиницы.'
-    : !state.viewedEvidence.includes('clue_porter_slept') ? 'Проверьте запись об обходе. Предъявите портье журнал и расспросите о смене.'
-    : !state.askedQuestions.includes('q_thomas_02') ? 'Спросите Томаса Вэйла, где он провёл вечер.'
-    : !state.exploredLocations.includes('loc_lantern_bar') ? 'Проверьте рассказ Томаса на карте. Осмотрите бар.'
-    : !state.viewedEvidence.includes('clue_thomas_left_bar') ? 'Вернитесь к Томасу с показаниями бармена.'
-    : !state.solvedQuestions.includes('Q01') ? 'Ответьте в терминале на вопрос о времени после 00:30.'
-    : !deductionConfirmed ? 'Сопоставьте три улики. Сверьте опись вещей с показаниями подруги Клары.'
-    : !archiveMatchFound ? 'Найдите похожие дела в архивном поиске терминала.'
-    : 'Изучите архивные карточки. Завершите расследование в терминале.';
-  const goToObjective = () => {
-    if (!isDocUnlocked('P01') || (!isDocUnlocked('D04') && isDocUnlocked('P02') && isDocUnlocked('P03'))) {
-      unlockInputRef.current?.focus();
-    } else if (!isDocUnlocked('P02') || !isDocUnlocked('P03')) setSelectedItemId('P01');
-    else if (!state.viewedEvidence.includes('D04')) setSelectedItemId('D04');
-    else if (!state.viewedEvidence.includes('clue_porter_slept')) {
-      setActiveInterviewId('I04');
-      setActivePanel('interviews');
-    } else if (state.askedQuestions.includes('q_thomas_02') && !state.exploredLocations.includes('loc_lantern_bar')) {
-      setActivePanel('map');
-    } else if (!state.viewedEvidence.includes('clue_thomas_left_bar')) {
-      setActiveInterviewId('I03');
-      setActivePanel('interviews');
-    } else if (state.solvedQuestions.includes('Q01') && !deductionConfirmed) {
-      setSynthesisOpen(true);
-    } else setActivePanel('terminal');
-  };
+  // Keep the investigative question on the desk. Specific moves are an opt-in hint.
+  const journalRead = state.viewedEvidence.includes('D04');
+  const porterChecked = state.viewedEvidence.includes('clue_porter_slept');
+  const thomasChecked = state.viewedEvidence.includes('clue_thomas_left_bar');
+  const timelineSolved = state.solvedQuestions.includes('Q01');
+  const task = (() => {
+    if (!isDocUnlocked('P01')) return {
+      text: 'Где нашли Клару? Введите название гостиницы или номер комнаты из рапорта.',
+      hint: 'Поле поиска принимает названия, фамилии и номера материалов. Для начала подойдёт Pinecrest.',
+      go: () => unlockInputRef.current?.focus(),
+    };
+    if (!isDocUnlocked('P02') || !isDocUnlocked('P03')) return {
+      text: 'Какие детали в номере выглядят так, будто их специально оставили на виду?',
+      hint: 'Откройте общий снимок номера и нажмите на обе отметки.',
+      go: () => readFile('P01'),
+    };
+    if (!journalRead) return {
+      text: 'Кто мог попасть на второй этаж? Проверьте записи ночной смены.',
+      hint: 'В материалах гостиницы есть журнал регистрации. Его можно найти по слову «журнал».',
+      go: () => readFile('D04'),
+    };
+    if (!porterChecked) return {
+      text: 'Можно ли доверять записи об обходе в 01:20?',
+      hint: 'В беседе с портье предъявите журнал регистрации. Уточните, почему запись сделана другой ручкой.',
+      go: () => openInterview('I04'),
+    };
+    if (!thomasChecked && !state.askedQuestions.includes('q_thomas_02')) return {
+      text: 'Чья версия вечера расходится с журналом гостиницы?',
+      hint: 'Расспросите Вэйла о вечере. Сравните его показания со временем возвращения в гостиницу.',
+      go: () => openInterview('I03'),
+    };
+    if (!thomasChecked && !state.exploredLocations.includes('loc_lantern_bar')) return {
+      text: 'Кто за пределами гостиницы может проверить алиби Вэйла?',
+      hint: 'Осмотрите бар The Lantern на карте и прочитайте записку бармена.',
+      go: () => setActivePanel('map'),
+    };
+    if (!thomasChecked) return {
+      text: 'Как Вэйл объяснит расхождение с показаниями бармена?',
+      hint: 'В разговоре с Вэйлом появился вопрос об отлучке из бара.',
+      go: () => openInterview('I03'),
+    };
+    if (!timelineSolved) return {
+      text: 'Кого действительно видели у номера после 00:30?',
+      hint: 'В разделе «Телефон» проверьте звонок в 00:31. В терминале отделите то, что можно доказать, от предположений.',
+      go: () => setActivePanel('terminal'),
+    };
+    if (!deductionConfirmed && !hasInventory && !knowsMaggie) return {
+      text: 'Чего не хватает среди вещей Клары?',
+      hint: 'Сравните акт вскрытия с описью. Проверьте также запись в блокноте.',
+      go: () => readFile('D03'),
+    };
+    if (!deductionConfirmed) return {
+      text: 'Какие три детали могут связывать это дело с другими?',
+      hint: 'Откройте «Синтез улик». У каждого вопроса есть отдельная подсказка.',
+      go: () => setSynthesisOpen(true),
+    };
+    return {
+      text: archiveMatchFound ? 'Сопоставьте архивные карточки и завершите расследование.' : 'Встречались ли эти признаки в других делах?',
+      hint: 'В архивном поиске терминала попробуйте сочетание предметов или материал на зеркале.',
+      go: () => setActivePanel('terminal'),
+    };
+  })();
 
-  const closePhoto = () => {
-    const id = photoReturn.current === selectedItemId ? firstId : photoReturn.current;
-    photoReturn.current = firstId;
-    setSelectedItemId(id);
+  const closeMaterial = () => {
+    setMaterialTrail(trail => trail.length > 1 ? trail.slice(0, -1) : trail);
     setUnlockFeedback(null);
+    scrollTo('case-viewer');
   };
+  const canGoBack = materialTrail.length > 1;
   const isOverlay = !!(activePanel || activeHotspotModal || isCompareModalOpen || isInspectModalOpen || isHintModalOpen);
-  useEscape(!isTimerExpired && !isFinaleActive && !synthesisOpen && (isOverlay || currentItem.kind === 'photo'), () => {
+  const deskActive = !isTimerExpired && !isFinaleActive && !synthesisOpen;
+  useEscape(deskActive && isOverlay, () => {
     if (activeHotspotModal) setActiveHotspotModal(null);
     else if (isInspectModalOpen) setIsInspectModalOpen(false);
     else if (isCompareModalOpen) setIsCompareModalOpen(false);
     else if (isHintModalOpen) setIsHintModalOpen(false);
-    else if (activePanel) setActivePanel(null);
-    else closePhoto();
+    else setActivePanel(null);
   });
+  useEscape(deskActive && (canGoBack || peopleOpen), () => {
+    if (canGoBack) closeMaterial();
+    else setPeopleOpen(false);
+  }, 'viewer');
   useEffect(() => {
     if (!(isOverlay || synthesisOpen || isTimerExpired || isFinaleActive)) return;
     const old = document.body.style.overflow;
@@ -587,21 +669,19 @@ export default function CaseInvestigationLayout({
 
           {/* Инструменты расследования: допросы, карта, терминал */}
           <div className="hidden lg:flex items-center gap-1.5">
-            {(
-              [
-                { id: 'interviews', label: 'ДОПРОСЫ', icon: User },
-                { id: 'map', label: 'КАРТА', icon: MapPin },
-                { id: 'terminal', label: 'ТЕРМИНАЛ', icon: Terminal },
-              ] as { id: 'interviews' | 'map' | 'terminal'; label: string; icon: React.ElementType }[]
-            ).map((tool) => (
+            {deskTools.map(tool => (
               <button
                 key={tool.id}
                 type="button"
                 onClick={() => setActivePanel(tool.id)}
-                className="flex items-center gap-1.5 px-2.5 py-1 border border-[#1e232d] bg-[#12151b] hover:border-[#c5a059]/60 hover:text-[#c5a059] text-zinc-300 rounded-xs font-mono text-[11px] tracking-wider transition-colors"
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 border hover:border-primary hover:text-primary rounded-xs font-mono text-xs tracking-wider transition-colors ${
+                  tool.id === 'phone' ? 'border-primary/50 bg-primary/10 text-primary' : 'border-[#1e232d] bg-[#12151b] text-zinc-300'
+                }`}
               >
                 <tool.icon className="size-3.5" />
-                <span>{tool.label}</span>
+                <span>{tool.label}
+                  {tool.id === 'phone' && stationLead && <i aria-hidden="true" className="ml-1 inline-block size-1.5 rounded-full bg-primary align-middle" title="Новая зацепка" />}
+                </span>
               </button>
             ))}
           </div>
@@ -611,7 +691,7 @@ export default function CaseInvestigationLayout({
         <div className="flex items-center gap-2 sm:gap-3">
           {/* Индикатор статуса доступа */}
           {playerEmail && (
-            <div className="hidden xl:flex items-center gap-1.5 border border-emerald-500/40 bg-emerald-950/30 px-2 py-1 rounded-xs text-[10px] font-mono text-emerald-400">
+            <div className="hidden 2xl:flex items-center gap-1.5 border border-emerald-500/40 bg-emerald-950/30 px-2 py-1 rounded-xs text-[10px] font-mono text-emerald-400">
               <ShieldCheck className="size-3 text-emerald-400" />
               <span className="truncate max-w-[130px]" title={playerEmail}>
                 {playerEmail}
@@ -639,22 +719,20 @@ export default function CaseInvestigationLayout({
         {userId ? 'Нет связи с архивом. Серверное сохранение недоступно.' : 'Браузер не сохраняет изменения. Не закрывайте вкладку.'}
       </p>}
       {/* Нижняя панель инструментов для телефонов и планшетов (в шапке кнопки видны только на широком экране) */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-3 border-t border-[#1e232d] bg-[#0e1015]/95 backdrop-blur">
-        {(
-          [
-            { id: 'interviews', label: 'ДОПРОСЫ', icon: User },
-            { id: 'map', label: 'КАРТА', icon: MapPin },
-            { id: 'terminal', label: 'ТЕРМИНАЛ', icon: Terminal },
-          ] as { id: 'interviews' | 'map' | 'terminal'; label: string; icon: React.ElementType }[]
-        ).map((tool) => (
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-4 border-t border-[#1e232d] bg-[#0e1015]/95 backdrop-blur">
+        {deskTools.map(tool => (
           <button
             key={tool.id}
             type="button"
             onClick={() => setActivePanel(tool.id)}
-            className="flex flex-col items-center gap-1 py-2.5 text-zinc-300 active:text-[#c5a059] font-mono text-[10px] tracking-wider"
+            className={`flex flex-col items-center gap-1 py-2.5 active:text-primary font-mono text-[10px] tracking-wider ${
+              tool.id === 'phone' ? 'text-primary bg-primary/10 border-t-2 border-primary/60' : 'text-zinc-300'
+            }`}
           >
             <tool.icon className="size-4" />
-            <span>{tool.label}</span>
+            <span>{tool.label}
+              {tool.id === 'phone' && stationLead && <i aria-hidden="true" className="ml-1 inline-block size-1.5 rounded-full bg-primary align-middle" title="Новая зацепка" />}
+            </span>
           </button>
         ))}
       </nav>
@@ -679,21 +757,23 @@ export default function CaseInvestigationLayout({
             {knownPeople.map(p => <button type="button" key={p.id} className="case-row" aria-pressed={p.id === activeCharacter?.id && activeTab === 'people'}
               onClick={() => showPerson(p.id)}>{p.name}<ChevronRight className="ml-auto shrink-0" size={14}/></button>)}
           </div>
+          <button type="button" className="case-group" aria-label="Звонки" onClick={() => setActivePanel('phone')}>
+            <Phone size={16}/><span>Звонки</span><small>{allCalls.length}</small><ChevronRight size={14}/>
+          </button>
           {[
             {name:'Документы', icon:FileText, items:docsList},
             {name:'Фотографии', icon:ImageIcon, items:photosList},
-            {name:'Звонки', icon:Phone, items:allCalls},
             {name:'Планы', icon:MapPin, items:mapsList},
           ].map(({name, icon:Icon, items}) => {
             const open = !collapsed.includes(name);
-            const shown = items.filter(mat => mat.kind === 'call' || isDocUnlocked(mat.id));
+            const shown = items.filter(mat => isDocUnlocked(mat.id));
             return <div key={name}>
               <button type="button" className="case-group" aria-expanded={open} onClick={() => setCollapsed(open ? [...collapsed,name] : collapsed.filter(n => n !== name))}>
                 <Icon size={16}/><span>{name}</span><small>{shown.length}/{items.length}</small>{open ? <ChevronUp size={14}/> : <ChevronDown size={14}/>}
               </button>
               {open && (shown.length ? shown.map(mat => (
                 <button type="button" key={mat.id} className="case-row" title={mat.title}
-                  aria-pressed={currentItem.id === mat.id} onClick={() => { setUnlockFeedback(null); setSelectedItemId(mat.id); }}>
+                  aria-pressed={currentItem.id === mat.id} onClick={() => { setUnlockFeedback(null); openMaterial(mat.id); }}>
                   {mat.kind === 'photo' ? <img src={mat.mediaUrl || mat.image_asset || mat.content} alt="" className="h-8 w-11 shrink-0 object-cover"/>
                     : <span className="text-[11px] font-mono text-zinc-400">{mat.id.length <= 6 ? mat.id : 'ОВР'}</span>}
                   <span>{mat.title.replace(/^(?:Макро-фото|Фото|Звонок): /, '')}</span>
@@ -714,9 +794,9 @@ export default function CaseInvestigationLayout({
               <div className="flex items-center gap-2 text-xs uppercase font-display tracking-widest text-[#dfbc7a]">
                 <Crosshair size={14}/> Текущая задача
               </div>
-              <p className="mt-1 leading-snug text-[15px] text-zinc-100">{objective}</p>
+              <p className="mt-1 leading-snug text-[15px] text-zinc-100">{task.text}</p>
             </div>
-            <button type="button" onClick={goToObjective} className="flex items-center gap-1 p-2 text-sm text-primary hover:text-white" aria-label="Перейти к задаче">
+            <button type="button" onClick={task.go} className="flex items-center gap-1 p-2 text-sm text-primary hover:text-white" aria-label="Перейти к задаче">
               <span className="hidden sm:block">Перейти</span><ArrowRight size={17}/>
             </button>
           </div>
@@ -743,11 +823,13 @@ export default function CaseInvestigationLayout({
           <div id="case-viewer" className="scroll-mt-16 bg-[#0b0d11] border border-[#1e232d] rounded-sm overflow-hidden flex flex-col">
             <div className="px-3.5 py-2.5 border-b border-white/10 bg-[#171c24] flex items-center gap-3 justify-between">
               <h2 className="font-display text-base tracking-wide">{currentItem.title}</h2>
-              {currentItem.kind === 'photo' ?
-                <button type="button" className="flex items-center shrink-0 gap-1.5 text-zinc-300 hover:text-primary" aria-label="Закрыть фотографию" onClick={closePhoto}>
+              <div className="flex items-center gap-2 shrink-0">
+                {currentItem.kind !== 'photo' && <span className="font-mono text-xs text-primary">{currentItem.id.length <= 6 ? currentItem.id : 'ОВР'}</span>}
+                {canGoBack && <button type="button" className="flex items-center gap-1.5 p-1 text-zinc-300 hover:text-primary"
+                  aria-label={currentItem.kind === 'photo' ? 'Закрыть фотографию' : 'Закрыть материал'} title="Вернуться к предыдущему материалу (Esc)" onClick={closeMaterial}>
                   <kbd className="hidden sm:block border border-white/20 rounded-sm px-1 text-xs">Esc</kbd><X size={18}/>
-                </button>
-                : <span className="font-mono text-xs text-primary">{currentItem.id.length <= 6 ? currentItem.id : 'ОВР'}</span>}
+                </button>}
+              </div>
             </div>
             {/* Область отображения: ФОТОГРАФИЯ, ДОКУМЕНТ или ЗВОНОК */}
             {currentItem.kind === 'photo' ? (
@@ -789,7 +871,7 @@ export default function CaseInvestigationLayout({
                   <span className="case-stamp">{currentItem.kind === 'call' ? currentItem.date : 'Копия · 1999'}</span>
                 </header>
                 <div className="whitespace-pre-wrap break-words">{currentItem.content || currentItem.description}</div>
-                {currentItem.description?.startsWith('Пометка Келлера.') && (
+                {(currentItem.id === 'D03' || currentItem.description?.startsWith('Пометка Келлера.')) && (
                   <p className="mt-5 border-t border-black/20 pt-3 font-hand text-[1.35rem] leading-tight text-[#284764]">
                     {currentItem.description}
                   </p>
@@ -798,7 +880,7 @@ export default function CaseInvestigationLayout({
             ) : (
               /* Карта местности */
               <div className="relative w-full bg-black select-none overflow-hidden">
-                {previewMap ? <CityMap compact /> : <img
+                {previewMap ? <CityMap compact locations={engine.availableLocations} exploredLocationIds={state.exploredLocations} onExploreLocation={engine.exploreLocation} onSelectEvidence={openEvidenceFromPanel} /> : <img
                   src={inspectionImage}
                   alt=""
                   className="block w-full h-auto"
@@ -806,6 +888,19 @@ export default function CaseInvestigationLayout({
               </div>
             )}
 
+            {['D01','D03','D05','D06','D07','D02','D04'].includes(currentItem.id) || currentItem.kind === 'call' ? (
+              <div className="flex flex-wrap gap-2 px-3 py-2 text-sm text-primary border-t border-white/10">
+                {['D03','D05','D06','D04'].includes(currentItem.id) || currentItem.kind === 'call' ?
+                  <button onClick={() => setActivePanel('phone')} className="flex items-center gap-2 border border-primary/40 hover:bg-primary/10 px-3 py-2">
+                    <Phone size={15}/>К звонкам
+                  </button> : null}
+                {['D03','D07'].includes(currentItem.id) && <button onClick={() => setActivePanel('map')} className="flex items-center gap-2 border border-primary/40 hover:bg-primary/10 px-3 py-2">
+                  <MapPin size={15}/>Проверить на карте
+                </button>}
+                {['D01','D02','D06'].includes(currentItem.id) && <button className="border border-primary/40 hover:bg-primary/10 px-3 py-2" onClick={() => readFile('D03')}>Открыть опись вещей</button>}
+                {currentItem.id === 'D04' && <button className="border border-primary/40 hover:bg-primary/10 px-3 py-2" onClick={() => openInterview('I04')}>Опросить портье</button>}
+              </div>
+            ) : null}
             {/* Нижняя панель просмотрщика с кнопками Осмотреть / Сравнить */}
             <div className="border-t border-[#1e232d] bg-[#101319] px-3.5 py-2 flex items-center justify-between text-xs">
               <div className="flex items-center gap-2">
@@ -836,7 +931,7 @@ export default function CaseInvestigationLayout({
                     aria-label="Предыдущее фото" disabled={currentPhotoIndex <= 0}
                     onClick={() => {
                       if (currentPhotoIndex > 0) {
-                        setSelectedItemId(unlockedPhotos[currentPhotoIndex - 1].id);
+                        openMaterial(unlockedPhotos[currentPhotoIndex - 1].id);
                       }
                     }}
                     className="px-1.5 py-1.5 hover:text-zinc-200 disabled:opacity-40 transition-colors"
@@ -851,7 +946,7 @@ export default function CaseInvestigationLayout({
                     aria-label="Следующее фото" disabled={currentPhotoIndex >= unlockedPhotos.length - 1}
                     onClick={() => {
                       if (currentPhotoIndex < unlockedPhotos.length - 1) {
-                        setSelectedItemId(unlockedPhotos[currentPhotoIndex + 1].id);
+                        openMaterial(unlockedPhotos[currentPhotoIndex + 1].id);
                       }
                     }}
                     className="px-1.5 py-1.5 hover:text-zinc-200 disabled:opacity-40 transition-colors"
@@ -890,7 +985,7 @@ export default function CaseInvestigationLayout({
               </div>
               <p className="text-sm text-zinc-300 leading-relaxed my-3">{activeCharacter.description}</p>
               {interview && <button type="button" className="mb-3 border border-primary/40 text-primary text-sm w-full py-2 hover:bg-primary/10"
-                onClick={() => { setActiveInterviewId(interview.id); setActivePanel('interviews'); }}>Открыть разговор</button>}
+                onClick={() => openInterview(interview.id)}>{interview.id === 'I01' ? 'Позвонить снова' : 'Открыть разговор'}</button>}
               {!interview && ['char_leo','char_thomas','char_edward'].includes(activeCharacter.id) &&
                 <p className="mb-3 text-xs text-primary">Для допроса изучите журнал портье.</p>}
               <div className="flex flex-wrap gap-1.5" aria-label="Известные лица">
@@ -970,7 +1065,7 @@ export default function CaseInvestigationLayout({
 
       {/* 1. Модальное окно осмотра интерактивной точки */}
       {activeHotspotModal && (
-        <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+        <div role="dialog" aria-modal="true" aria-label="Осмотр детали" className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
           <div className="bg-[#101319] border border-[#c5a059]/60 max-w-md w-full p-5 rounded-sm space-y-3 shadow-2xl animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between border-b border-[#1e232d] pb-2">
               <div className="flex items-center gap-2">
@@ -981,7 +1076,7 @@ export default function CaseInvestigationLayout({
               </div>
               <button
                 type="button"
-                onClick={() => setActiveHotspotModal(null)}
+                aria-label="Закрыть описание" onClick={() => setActiveHotspotModal(null)}
                 className="text-zinc-400 hover:text-white"
               >
                 <X className="size-4" />
@@ -1019,16 +1114,17 @@ export default function CaseInvestigationLayout({
             </button>
           </div>
           <div className="flex-1 min-h-0 flex items-center justify-center overflow-auto p-1 sm:p-4">
-            {previewMap ? <div className="w-full max-w-5xl"><CityMap /></div>
+            {previewMap ? <div className="w-full max-w-5xl"><CityMap locations={engine.availableLocations} exploredLocationIds={state.exploredLocations} onExploreLocation={engine.exploreLocation} onSelectEvidence={id => {setIsInspectModalOpen(false); openEvidenceFromPanel(id);}} /></div>
               : inspectionImage ? <img src={inspectionImage} alt={currentItem.title} className="max-h-full max-w-full object-contain" />
               : <article className="max-w-2xl self-start whitespace-pre-wrap font-mono leading-relaxed text-zinc-200">{currentItem.content}</article>}
           </div>
+          {currentItem.id === 'D03' && phoneNote && <p className="mx-auto mt-2 max-w-2xl px-4 py-2 bg-[#e8dfca] text-[#223b54] font-hand text-xl leading-tight">{phoneNote}</p>}
         </div>
       )}
 
       {/* 3. Модальное окно "Подсказка" */}
       {isHintModalOpen && (
-        <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+        <div role="dialog" aria-modal="true" aria-label="Подсказка" className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
           <div className="bg-[#101319] border border-[#c5a059] max-w-md w-full p-5 rounded-sm space-y-3 shadow-2xl animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between border-b border-[#1e232d] pb-2">
               <div className="flex items-center gap-2 text-[#c5a059]">
@@ -1039,19 +1135,15 @@ export default function CaseInvestigationLayout({
               </div>
               <button
                 type="button"
-                onClick={() => setIsHintModalOpen(false)}
+                aria-label="Закрыть подсказку" onClick={() => setIsHintModalOpen(false)}
                 className="text-zinc-400 hover:text-white"
               >
                 <X className="size-4" />
               </button>
             </div>
             <div className="space-y-2 text-xs text-zinc-300 leading-relaxed">
-              <p>
-                {objective}
-              </p>
-              <p>В консоли ищите по фамилии, названию места или предмету из рапорта. Попробуйте «Pinecrest».</p>
-              <p>В допросе можно предъявить документ. Проверьте, появились ли после этого новые вопросы.</p>
-              <p>Карта пополняется по мере расследования. Осмотр локации добавляет найденные материалы в дело.</p>
+              <p>{task.hint}</p>
+              {stationLead && <p>По следу из блокнота можно выйти на свидетеля. Сверьте время и последние цифры в разделе «Телефон».</p>}
             </div>
             <div className="pt-2 flex justify-end">
               <button
@@ -1068,14 +1160,14 @@ export default function CaseInvestigationLayout({
 
       {/* 4. Модальное окно "Сравнить" */}
       {isCompareModalOpen && comparison && inspectionImage && (
-        <div className="fixed inset-0 bg-black/90 z-50 flex flex-col p-4 backdrop-blur-md">
+        <div role="dialog" aria-modal="true" aria-label="Сравнение материалов" className="fixed inset-0 bg-black/90 z-50 flex flex-col p-4 backdrop-blur-md">
           <div className="flex items-center justify-between pb-3 border-b border-[#1e232d]">
             <div className="text-sm font-mono text-[#c5a059]">
               СРАВНЕНИЕ МАТЕРИАЛОВ
             </div>
             <button
               type="button"
-              onClick={() => setIsCompareModalOpen(false)}
+              aria-label="Закрыть сравнение" onClick={() => setIsCompareModalOpen(false)}
               className="text-zinc-400 hover:text-white p-1"
             >
               <X className="size-5" />
@@ -1097,12 +1189,12 @@ export default function CaseInvestigationLayout({
       {/* 6. Предупреждение об истечении 20-минутного таймера расследования */}
       {/* ИНСТРУМЕНТЫ РАССЛЕДОВАНИЯ: допросы, карта, терминал */}
       {activePanel && (() => {
-        const interviews = availableInterviews;
+        const interviews = [...availableInterviews].sort((a,b) => Number(a.id === 'I01') - Number(b.id === 'I01'));
         const activeInterview =
           interviews.find((i) => i.id === activeInterviewId) ?? interviews[0] ?? null;
         const mapLocations = engine.availableLocations;
         const openDocuments = (caseFile.documents ?? []).filter((d) => isDocUnlocked(d.id));
-        const titles = { interviews: 'ДОПРОСЫ', map: 'КАРТА БЕЛМОНДА', terminal: 'СЛУЖЕБНЫЙ ТЕРМИНАЛ' } as const;
+        const titles = { phone: 'ТЕЛЕФОН · СЛУЖБА СВЯЗИ', interviews: activeInterview?.id === 'I01' ? 'ТЕЛЕФОН · МЭГГИ БРУКС' : 'ДОПРОСЫ', map: 'КАРТА БЕЛМОНДА', terminal: 'СЛУЖЕБНЫЙ ТЕРМИНАЛ' } as const;
 
         return (
           <div
@@ -1110,7 +1202,8 @@ export default function CaseInvestigationLayout({
             onClick={() => setActivePanel(null)}
           >
             <div
-              className="w-full min-w-0 max-w-4xl max-h-[88vh] overflow-y-auto bg-[#101319] border border-[#1e232d] rounded-sm"
+              role="dialog" aria-modal="true" aria-label={titles[activePanel]} key={activePanel}
+              className="w-full min-w-0 max-w-4xl max-h-[88dvh] overflow-y-auto bg-[#101319] border border-[#1e232d] rounded-sm"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="sticky top-0 z-10 flex items-center justify-between bg-[#101319] border-b border-[#1e232d] px-4 py-2.5">
@@ -1127,7 +1220,18 @@ export default function CaseInvestigationLayout({
                 </button>
               </div>
 
-              <div className="p-4">
+              <div className="p-3 sm:p-4">
+                {activePanel === 'phone' && <CasePhone calls={phoneRows} viewed={state.viewedEvidence} note={phoneNote}
+                  contact={knowsMaggie ? callLog.find(c => c.id === 'C01') : undefined} read={readFile} openMap={() => setActivePanel('map')}
+                  dial={() => {
+                    if (!knowsMaggie) {
+                      markEvidenceViewed('C01');
+                      engine.solveQuestion('phone_contact_01');
+                    }
+                    setSelectedCharacterId('char_maggie');
+                    setActiveTab('people');
+                    openInterview('I01');
+                  }} />}
                 {activePanel === 'interviews' && (
                   <div className="space-y-3">
                     {interviews.length === 0 ? (

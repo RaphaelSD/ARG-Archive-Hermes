@@ -260,7 +260,7 @@ export function useCaseEngine({ caseFile, userId }: { caseFile: CaseFile; userId
       let resultMatches = false;
       let reactionText =
         question?.defaultIrrelevantReaction ||
-        'Свидетель внимательно осматривает материал, но отрицает связь с делом.';
+        (interviewId === 'I01' ? 'По этому описанию я ничего не могу добавить.' : 'Мне нечего добавить по этому материалу.');
 
       let unlocksQuestionId: string | undefined = undefined;
       let unlocksEvidenceId: string | undefined = undefined;

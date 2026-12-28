@@ -1,17 +1,46 @@
 // QA сценария: node scripts/qa-scenario.js (нужен пакет typescript). Прогоняет граф открытий в разном порядке.
 const ts=require('typescript'),fs=require('fs'),path=require('path');
 const root=path.resolve(__dirname,'..');
-const src=fs.readFileSync(root+'/src/lib/engine/evaluator.ts','utf8');
-const js=ts.transpileModule(src,{compilerOptions:{module:'commonjs',target:'es2019'}}).outputText;
-const m={exports:{}};new Function('module','exports','require',js)(m,m.exports,require);
-const {isConditionMet}=m.exports;
+const assert = require('node:assert/strict');
+function loadEngine(name) {
+  const src = fs.readFileSync(path.join(root, 'src/lib/engine', name + '.ts'), 'utf8');
+  const js = ts.transpileModule(src, {compilerOptions:{module:'commonjs',target:'es2019'}}).outputText;
+  const m = {exports:{}};
+  new Function('module','exports','require',js)(m,m.exports,require);
+  return m.exports;
+}
+const {isConditionMet} = loadEngine('evaluator');
+const {checkStationCall} = loadEngine('room12-phone');
 const L=n=>JSON.parse(fs.readFileSync(`${root}/content/cases/case-001/${n}.json`,'utf8'));
 const calls=L('calls'),docs=L('documents'),ivs=L('interviews'),locs=L('locations'),term=L('terminal');
 const mk=()=>({viewedEvidence:[],solvedQuestions:[],completedDeductions:[],exploredLocations:[],discoveredHotspots:[],askedQuestions:[],presentedClues:[]});
 const add=(a,x)=>{if(x&&!a.includes(x)){a.push(x);return true}return false};
+const station = calls.filter(c => c.relatedIds.includes('D06'));
+const matching = station.filter(c => !checkStationCall(c.time, c.number));
+assert.deepEqual(matching.map(c => c.id), ['C01'], 'Expected a unique match for the notebook');
+const contact = ivs.find(iv => iv.id === 'I01');
+const canTalk = state => isConditionMet(contact.unlockCondition, state);
+for (const viewedEvidence of [[], ['D03'], ['D06'], ['C01','D03','D06','person:char_maggie']]) {
+  const state = { ...mk(), viewedEvidence };
+  assert(!canTalk(state), 'A name or a call record must not identify the witness');
+  for (const row of station) assert.equal(isConditionMet(row.unlockCondition, state), viewedEvidence.includes('D06'));
+}
+// Saved interviews from before the phone puzzle must remain available.
+for (const q of contact.questions) assert(canTalk({ ...mk(), askedQuestions: [q.id] }));
+
 function actions(s){
   const A=[];
-  for(const call of calls) A.push(['view '+call.id,()=>add(s.viewedEvidence,call.id)]);
+  for (const call of calls) {
+    if (!isConditionMet(call.unlockCondition, s)) continue;
+    if (call.relatedIds.includes('D05')) {
+      A.push(['view '+call.id, () => add(s.viewedEvidence,call.id)]);
+    } else if (s.viewedEvidence.includes('D03') && !checkStationCall(call.time, call.number)) {
+      A.push(['dial '+call.id, () => {
+        add(s.viewedEvidence,call.id);
+        return add(s.solvedQuestions,'phone_contact_01');
+      }]);
+    }
+  }
   const avail=d=>d.unlockCondition?isConditionMet(d.unlockCondition,s):d.unlockedByDefault!==false;
   for(const d of docs){ if(avail(d)) A.push([`view ${d.id}`,()=>add(s.viewedEvidence,d.id)]);
     if(avail(d)&&s.viewedEvidence.includes(d.id)) for(const h of d.hotspots||[]) A.push([`hotspot ${h.id}`,()=>{let c=add(s.discoveredHotspots,h.id);if(h.resultEvidenceId)c=add(s.viewedEvidence,h.resultEvidenceId)||c;return c}]);}
@@ -38,6 +67,12 @@ const spoilers=['D10','A01','A02','A03','N01'];
 let bad=0;
 for(const mode of ['fwd','rev',...Array(200).fill('rand')]){
   const {s,log}=run(mode);
+  const dial = log.indexOf('dial C01');
+  assert(dial > 0 && ['view D03','explore loc_bus_booth'].every(n => log.includes(n) && log.indexOf(n) < dial),
+    'Both sources must be found before dialing');
+  assert(contact.questions.every(q => log.indexOf('ask ' + q.id) > dial), 'Interview must follow the call');
+  assert(locs.every(l => s.exploredLocations.includes(l.id)), 'Unreachable location');
+  assert(ivs.every(i => i.questions.every(q => s.askedQuestions.includes(q.id))), 'Unreachable question');
   const reach=d=>d.unlockCondition?isConditionMet(d.unlockCondition,s):d.unlockedByDefault!==false;
   const unreachable=docs.filter(d=>!reach(d)).map(d=>d.id);
   if(unreachable.length){bad++;console.log(mode,'UNREACHABLE',unreachable)}

@@ -128,7 +128,7 @@ export function CityMap({
     allLocations.find((l) => l.current)?.id ?? allLocations[0]?.id ?? 'archive'
   );
   const [inspectingScene, setInspectingScene] = useState<boolean>(false);
-  useEscape(inspectingScene, () => setInspectingScene(false), true);
+  useEscape(inspectingScene, () => setInspectingScene(false), compact ? 'mapPreview' : 'nested');
 
   const selected = allLocations.find((l) => l.id === active) || allLocations[0]!;
 

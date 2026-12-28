@@ -20,5 +20,7 @@ export type Location = CaseLocation;
 
 // Public map: keep the same geography, omit the investigative findings.
 export const locations: CaseLocation[] = caseLocations.map(({ id, title, coordinates, description }) => ({
-  id, name: title, ...coordinates, description, explored: true,
+  id, name: id === 'loc_maggie_apt' ? 'Жилой квартал' : title, ...coordinates, explored: true,
+  description: id === 'loc_maggie_apt' ? 'Жилые дома на окраине Белмонда.' :
+    id === 'loc_lantern_bar' ? 'Местный бар с бильярдом.' : description,
 }));

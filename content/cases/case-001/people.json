@@ -22,7 +22,7 @@
     "name": "Лео Харт",
     "role": "Случайный знакомый",
     "status": "PERSON_OF_INTEREST",
-    "description": "Познакомился с Кларой на фестивале и проводил её до гостиницы. Говорит, что попрощался у входа и ушёл домой, но журнал портье говорит иначе.",
+    "description": "Познакомился с Кларой на фестивале. Вечером они вместе вернулись в Pinecrest.",
     "avatarUrl": "/images/characters/leo_hart_01.jpg",
     "image_asset": "/images/characters/leo_hart_01.jpg",
     "linkedEvidence": [
@@ -35,14 +35,13 @@
     "name": "Томас Вэйл",
     "role": "Бывший парень Клары",
     "status": "SUSPECT",
-    "description": "Живёт в десятом номере Pinecrest. Утверждает, что после фестиваля весь вечер провёл в баре The Lantern.",
+    "description": "Живёт в десятом номере Pinecrest. Приехал в Белмонд на фестиваль Riverside.",
     "avatarUrl": "/images/characters/thomas_vail_01.jpg",
     "image_asset": "/images/characters/thomas_vail_01.jpg",
     "linkedEvidence": [
       "I03",
       "D04",
       "clue_thomas_left_bar",
-      "C03",
       "D05"
     ]
   },
@@ -57,8 +56,7 @@
     "linkedEvidence": [
       "I04",
       "D04",
-      "clue_porter_slept",
-      "C04"
+      "clue_porter_slept"
     ],
     "age": "55"
   },
@@ -79,15 +77,13 @@
     "name": "Мэгги Брукс",
     "role": "Подруга жертвы",
     "status": "CONNECTED",
-    "description": "Общалась с Кларой по телефону в день убийства. Знает подробности о ее личных вещах, включая кольцо.",
+    "description": "Подруга Клары по учёбе. Её номер удалось установить по выписке со старой автостанции.",
     "avatarUrl": "/images/characters/maggie_brooks_01.jpg",
     "image_asset": "/images/characters/maggie_brooks_01.jpg",
     "linkedEvidence": [
       "I01",
       "clue_ring_confirmed_stolen",
-      "clue_strange_man_festival",
-      "C01",
-      "D06"
+      "clue_strange_man_festival"
     ]
   },
   {
@@ -109,7 +105,7 @@
     "role": "Продавец магазина",
     "status": "CONNECTED",
     "profession": "Продавец",
-    "description": "Работает в семейном магазине неподалёку от бара. Подтверждает, что около полуночи к нему заходил Томас Вэйл. Больше ничего существенного не знает.",
+    "description": "Продавец из семейного магазина в двух кварталах от бара. Запомнил пальто покупателя, но плохо разглядел его лицо.",
     "linkedEvidence": [
       "D09"
     ],

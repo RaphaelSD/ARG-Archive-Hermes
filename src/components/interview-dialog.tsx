@@ -1,7 +1,7 @@
 'use client';
 
 import { useEscape } from './use-escape';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   User,
   MessageSquare,
@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { evidenceTitle } from '@/lib/evidence-title';
-import { TypedText } from '@/components/typed-text';
 import type { Interview, InterviewQuestion, CaseDocument } from '@/lib/archive-data';
 
 export type DialogueTurn = {
@@ -59,9 +58,32 @@ export function InterviewDialog({
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(
     availableQuestions[0]?.id ?? null
   );
-  const [dialogueHistory, setDialogueHistory] = useState<DialogueTurn[]>([]);
+  const byPhone = interview.id === 'I01';
+  const speaker = interview.title.replace(/^[^:]+: /, '');
+  const transcript = useRef<HTMLDivElement>(null);
+  const answers = (q: InterviewQuestion): DialogueTurn[] => [
+    { id: 'q-' + q.id, type: 'question', speaker: 'Следователь Келлер', text: q.text },
+    { id: 'a-' + q.id, type: 'answer', speaker, text: q.answer },
+  ];
+  // Rebuild the transcript from saved question ids, without storing a second copy of the text.
+  const [dialogueHistory, setDialogueHistory] = useState<DialogueTurn[]>(() =>
+    askedQuestionIds.flatMap(id => {
+      const q = interview.questions.find(item => item.id === id);
+      return q ? answers(q) : [];
+    })
+  );
+  const showLatest = useRef(false);
+  useEffect(() => {
+    const box = transcript.current;
+    if (!box) return;
+    box.scrollTop = box.scrollHeight;
+    if (showLatest.current && window.innerWidth < 1024) {
+      box.scrollIntoView({ block: 'center' });
+    }
+    showLatest.current = false;
+  }, [dialogueHistory]);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
-  useEscape(isPickerOpen, () => setIsPickerOpen(false), true);
+  useEscape(isPickerOpen, () => setIsPickerOpen(false), 'nested');
   const [selectedClueId, setSelectedClueId] = useState<string | null>(null);
   const [presentationFeedback, setPresentationFeedback] = useState<{
     matches: boolean;
@@ -74,20 +96,10 @@ export function InterviewDialog({
     setActiveQuestionId(q.id);
     setPresentationFeedback(null);
 
-    setDialogueHistory((prev) => [
-      ...prev,
-      {
-        id: `q-${Date.now()}`,
-        type: 'question',
-        speaker: 'Следователь Келлер',
-        text: q.text,
-      },
-      {
-        id: `a-${Date.now() + 1}`,
-        type: 'answer',
-        speaker: interview.title,
-        text: q.answer,
-      },
+    showLatest.current = true;
+    setDialogueHistory(prev => [
+      ...prev.filter(turn => turn.id !== 'q-' + q.id && turn.id !== 'a-' + q.id),
+      ...answers(q),
     ]);
   };
 
@@ -103,19 +115,20 @@ export function InterviewDialog({
       unlockedEvidenceId: result.unlocksEvidenceId,
     });
 
+    showLatest.current = true;
     setDialogueHistory((prev) => [
       ...prev,
       {
         id: `pres-${Date.now()}`,
         type: 'presentation',
         speaker: 'Следователь Келлер',
-        text: `Предъявлено вещественное доказательство: ${clue?.title ?? selectedClueId}`,
+        text: `${byPhone ? 'Зачитано по телефону' : 'Предъявлено'} · ${clue?.title ?? selectedClueId}`,
         clueTitle: clue?.title,
       },
       {
         id: `react-${Date.now() + 1}`,
         type: 'reaction',
-        speaker: interview.title,
+        speaker,
         text: result.reactionText,
         matches: result.matches,
       },
@@ -138,7 +151,7 @@ export function InterviewDialog({
             )}
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm uppercase tracking-[0.08em] text-foreground font-semibold">
                 {interview.title}
               </span>
@@ -164,46 +177,41 @@ export function InterviewDialog({
       {/* Witness Introduction Statement */}
       <div className="p-4 border border-border border-l-2 border-l-primary bg-background space-y-1.5">
         <span className="text-[10px] tracking-[0.18em] text-muted-foreground font-mono block uppercase">
-          ВСТУПИТЕЛЬНЫЕ ПОКАЗАНИЯ СВИДЕТЕЛЯ
+          {byPhone ? 'НА СВЯЗИ' : 'СВЕДЕНИЯ О СОБЕСЕДНИКЕ'}
         </span>
         <p className="text-xs sm:text-sm italic leading-relaxed text-foreground/90">
-          «{interview.introduction}»
+          {interview.introduction}
         </p>
       </div>
 
       {/* Two Column Layout: Dialogue History (left) + Question Selector & Clue Presenter (right) */}
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
         {/* Left: Interrogation Dialogue Log */}
-        <div className="border border-border/80 bg-background/95 p-4 sm:p-5 flex flex-col min-h-[420px] max-h-[580px] overflow-hidden shadow-inner">
+        <div className="border border-border/80 bg-background/95 p-4 sm:p-5 flex flex-col min-h-0 lg:min-h-[330px] lg:max-h-[510px] overflow-hidden shadow-inner">
           <div className="flex items-center justify-between border-b border-border/60 pb-2 mb-3">
             <span className="text-[11px] font-semibold text-primary uppercase tracking-[0.12em] flex items-center gap-1.5">
               <MessageSquare className="size-3.5" />
-              СТЕНОГРАММА ДОПРОСА
+              {byPhone ? 'ТЕЛЕФОННЫЙ РАЗГОВОР' : 'СТЕНОГРАММА ДОПРОСА'}
             </span>
-            <span className="text-[10px] font-mono text-muted-foreground">
+            <span className="hidden sm:inline text-[10px] font-mono text-muted-foreground">
               ОВР // АУДИОПРОТОКОЛ
             </span>
           </div>
 
-          <div className="flex-1 overflow-y-auto space-y-3.5 pr-2">
+          <div ref={transcript} aria-label="Стенограмма" role="log" className="flex-1 overflow-y-auto max-h-[36dvh] lg:max-h-none space-y-3.5 pr-2">
             {dialogueHistory.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center py-16 text-center text-xs text-muted-foreground space-y-2">
-                <FileSearch className="size-8 text-muted-foreground/40" />
-                <p>Выберите вопрос справа, чтобы начать опрос свидетеля.</p>
-                <p className="text-[11px] text-muted-foreground/60 max-w-sm">
-                  Вы сможете задавать уточняющие вопросы и предъявлять найденные улики для проверки алиби и устранения противоречий.
-                </p>
+              <div className="py-2 lg:py-12 text-center text-sm text-zinc-400">
+                Выберите вопрос. К ответам можно вернуться в любой момент.
               </div>
             ) : (
-              dialogueHistory.map((turn, turnIdx) => {
-                const isLast = turnIdx === dialogueHistory.length - 1;
+              dialogueHistory.map(turn => {
                 if (turn.type === 'question') {
                   return (
                     <div key={turn.id} className="flex flex-col items-end">
                       <span className="text-[10px] font-mono text-primary mb-1">
                         {turn.speaker}:
                       </span>
-                      <div className="border border-primary/50 bg-primary/10 p-3 text-xs text-foreground max-w-md rounded-sm">
+                      <div className="border border-primary/50 bg-primary/10 p-3 text-sm text-foreground max-w-md rounded-sm">
                         {turn.text}
                       </div>
                     </div>
@@ -216,8 +224,8 @@ export function InterviewDialog({
                       <span className="text-[10px] font-mono text-muted-foreground mb-1">
                         {turn.speaker}:
                       </span>
-                      <div className="p-3 text-xs text-foreground max-w-md border border-border border-l-2 border-l-primary bg-secondary leading-relaxed">
-                        <TypedText text={turn.text} animate={isLast} />
+                      <div className="p-3 text-sm text-foreground max-w-md border border-border border-l-2 border-l-primary bg-secondary leading-relaxed">
+                        {turn.text}
                       </div>
                     </div>
                   );
@@ -249,7 +257,7 @@ export function InterviewDialog({
                             : 'border-border bg-secondary/40 text-muted-foreground italic'
                         )}
                       >
-                        <TypedText text={turn.text} animate={isLast} />
+                        {turn.text}
                       </div>
                     </div>
                   );
@@ -304,11 +312,12 @@ export function InterviewDialog({
           {/* Clue Presentation Trigger */}
           <div className="border border-border/80 bg-secondary/30 p-4 space-y-3">
             <span className="text-[11px] font-semibold text-primary uppercase tracking-[0.12em] block border-b border-border/60 pb-1.5">
-              ПРОВЕРКА ПОКАЗАНИЙ УЛИКАМИ
+              {byPhone ? 'МАТЕРИАЛЫ ДЕЛА' : 'ПРОВЕРКА ПОКАЗАНИЙ'}
             </span>
 
             <p className="text-[11px] text-muted-foreground leading-relaxed">
-              Если свидетель искажает факты или путается в хронологии, предъявите ему вещественное доказательство из материалов дела.
+              {byPhone ? 'Можно зачитать документ или описать фотографию. После ответа проверьте новые вопросы.'
+                : 'Предъявите документ или фотографию. Если свидетель узнает деталь, появятся уточняющие вопросы.'}
             </p>
 
             <button
@@ -323,7 +332,7 @@ export function InterviewDialog({
               )}
             >
               <FileSearch className="size-4" />
-              <span>Предъявить улику свидетелю</span>
+              <span>{byPhone ? 'Обсудить материал' : 'Предъявить улику свидетелю'}</span>
             </button>
           </div>
 
@@ -345,8 +354,8 @@ export function InterviewDialog({
                 )}
                 <span>
                   {presentationFeedback.matches
-                    ? 'СВИДЕТЕЛЬ ПРИЖАТ ФАКТАМИ!'
-                    : 'УЛИКА НЕ ВЫЗВАЛА РЕАКЦИИ'}
+                    ? 'ЕСТЬ ОТВЕТ ПО МАТЕРИАЛУ'
+                    : 'НОВЫХ СВЕДЕНИЙ НЕТ'}
                 </span>
               </div>
               <p className="font-sans text-xs leading-relaxed">
@@ -370,14 +379,14 @@ export function InterviewDialog({
       {/* Clue Selection Modal / Drawer */}
       {isPickerOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="relative flex max-h-[85vh] w-full max-w-xl flex-col border border-border/80 bg-card p-5 shadow-2xl overflow-hidden space-y-4">
+          <div className="relative flex max-h-[85vh] w-full max-w-xl flex-col border border-border/80 bg-card p-3 sm:p-5 shadow-2xl overflow-hidden space-y-4">
             <div className="flex items-center justify-between border-b border-border/60 pb-2">
               <div>
                 <span className="text-sm uppercase tracking-wider text-foreground font-bold block">
-                  ВЫБЕРИТЕ УЛИКУ ДЛЯ ПРЕДЪЯВЛЕНИЯ
+                  {byPhone ? 'ВЫБЕРИТЕ МАТЕРИАЛ' : 'ВЫБЕРИТЕ УЛИКУ ДЛЯ ПРЕДЪЯВЛЕНИЯ'}
                 </span>
                 <span className="text-xs text-muted-foreground font-mono">
-                  Свидетель: {interview.title}
+                  Свидетель · {speaker}
                 </span>
               </div>
               <button
@@ -435,7 +444,7 @@ export function InterviewDialog({
                     : 'border-border/40 text-muted-foreground/40 cursor-not-allowed'
                 )}
               >
-                Предъявить свидетелю
+                {byPhone ? 'Обсудить по телефону' : 'Предъявить свидетелю'}
               </button>
             </div>
           </div>

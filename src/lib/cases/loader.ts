@@ -151,9 +151,9 @@ export const case001: CaseFile = {
       : undefined,
   })),
   callLog: {
-    subject: (case001Calls as any).subject ?? 'Детализация телефонных звонков (Биллинг базовой станции)',
+    subject: (case001Calls as any).subject ?? 'Журнал телефонных соединений',
     pin: (case001Calls as any).pin ?? 'ОВР-БИЛЛИНГ',
-    highlightedNumber: (case001Calls as any).highlightedNumber ?? '382-91-04',
+    highlightedNumber: (case001Calls as any).highlightedNumber,
     rows: (Array.isArray(case001Calls)
       ? case001Calls
       : Array.isArray((case001Calls as any).rows)
@@ -161,6 +161,7 @@ export const case001: CaseFile = {
       : []
     ).map((row: any) => ({
       id: row.id,
+      unlockCondition: row.unlockCondition,
       date: row.date ?? (row.time && row.time < '06:00' ? '12.10' : '11.10'),
       time: row.time,
       number: row.number,

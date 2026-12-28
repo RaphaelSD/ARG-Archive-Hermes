@@ -2,12 +2,13 @@
 
 import { Check, FileText, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useEscape } from './use-escape';
 import type { CaseMaterial } from './CaseInvestigationLayout';
 
 const steps = [
   { name: 'Обстановка', question: 'Что в комнате специально закрыли от глаз?', hint: 'Осмотрите левую часть общего снимка номера.', answers: ['P02'], options: ['P01','P02','P04','P09','D01'] },
   { name: 'Время', question: 'Что указывает на намеренную остановку механизма?', hint: 'На общем снимке приблизьте тумбочку у кровати.', answers: ['P03'], options: ['P07','D04','P03','D05','D01'] },
-  { name: 'Пропажа', question: 'Где есть след пропавшей вещи или указание на её отсутствие?', hint: 'Запросите «опись» в консоли или поговорите с подругой Клары. Откройте первый звонок в списке.', answers: ['D03','P06','clue_ring_confirmed_stolen'], options: ['D01','P08','D03','P06','clue_ring_confirmed_stolen','P07'] },
+  { name: 'Пропажа', question: 'Где есть след пропавшей вещи или указание на её отсутствие?', hint: 'Сравните опись личных вещей с актом вскрытия. Подумайте, кто мог видеть Клару в день фестиваля.', answers: ['D03','P06','clue_ring_confirmed_stolen'], options: ['D01','P08','D03','P06','clue_ring_confirmed_stolen','P07'] },
 ];
 
 type Props = {
@@ -29,6 +30,7 @@ export function orderPicks(picks: string[]) {
 
 export function Room12Synthesis({ materials, picks, onPick, onClose, onConfirm }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  useEscape(true, onClose, 'nested');
   const [index, setIndex] = useState(Math.max(0, picks.findIndex(id => !id)));
   const [checked, setChecked] = useState(false);
   const step = steps[index];
@@ -81,7 +83,7 @@ export function Room12Synthesis({ materials, picks, onPick, onClose, onConfirm }
           ))}
         </div>
         {checked && !matches[index] && <p role="status" className="text-amber-200 text-sm">Эта улика не отвечает на вопрос. Остальные выбранные материалы сохранены.</p>}
-        <details key={index} className="text-sm text-zinc-300" open={!choices.some(m => step.answers.includes(m.id)) || (checked && !matches[index])}>
+        <details key={index} className="text-sm text-zinc-300">
           <summary className="text-primary cursor-pointer">Где искать ещё?</summary>
           <p className="pt-1">{step.hint}</p>
         </details>

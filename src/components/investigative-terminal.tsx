@@ -6,7 +6,6 @@ import {
   Search,
   CheckCircle2,
   AlertCircle,
-  HelpCircle,
   ShieldCheck,
   ArrowRight,
   CornerDownLeft,
@@ -97,7 +96,7 @@ export function InvestigativeTerminal({
         ...prev,
         [q.id]: {
           status: 'correct',
-          message: 'Версия подтверждена данными архива ОВР. Открыто аналитическое заключение следователя.',
+          message: q.id === 'Q01' ? 'Открыто аналитическое заключение следователя.' : 'Вывод добавлен к материалам дела.',
         },
       }));
     } else {
@@ -267,7 +266,7 @@ export function InvestigativeTerminal({
         <p className="text-sm text-primary">Для поиска в архиве сопоставьте три материала в разделе «Синтез улик».</p>
       )}
       {!questions.some(q => q.id === 'Q01') && (
-        <p className="text-xs text-muted-foreground">Для проверки хронологии изучите журнал и уточните показания портье и Томаса Вэйла.</p>
+        <p className="text-xs text-muted-foreground">Вопрос о хронологии появится после проверки журнала и показаний свидетелей.</p>
       )}
 
       {/* SECTION 1: Forensic Questions (Only if configured) */}
@@ -309,10 +308,10 @@ export function InvestigativeTerminal({
                     <h4 className="mt-1 text-sm sm:text-base font-semibold text-foreground leading-snug">
                       {q.question}
                     </h4>
-                    <p className="mt-1 text-xs text-muted-foreground flex items-center gap-1.5 italic">
-                      <HelpCircle className="size-3 text-muted-foreground/70 shrink-0" />
-                      Подсказка: {q.hint}
-                    </p>
+                    {!isSolved && <details className="mt-2 text-sm text-zinc-400">
+                      <summary className="cursor-pointer text-primary">Подсказка</summary>
+                      <p className="mt-1">{q.hint}</p>
+                    </details>}
                   </div>
 
                   {/* Unsolved input form */}

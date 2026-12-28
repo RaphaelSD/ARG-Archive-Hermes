@@ -4,8 +4,8 @@
     "personId": "char_maggie",
     "title": "Телефонный разговор: Мэгги Брукс",
     "avatarUrl": "/images/characters/maggie_brooks_01.jpg",
-    "unlockedByDefault": true,
-    "introduction": "Подруга Клары по учёбе. Живёт на другом конце города.",
+    "unlockedByDefault": false,
+    "introduction": "Алло? Да, это Мэгги Брукс. Мы с Кларой вместе учимся. Что случилось?",
     "questions": [
       {
         "id": "q_maggie_01",
@@ -16,11 +16,15 @@
         "id": "q_maggie_02",
         "text": "Было что-то необычное в её голосе или словах?",
         "answer": "Она сказала, что познакомилась с одним человеком и ему «не совсем доверяет». Имени не назвала. Клара вообще была осторожной, даже мнительной. Она бы ни за что не открыла дверь незнакомцу ночью.",
-        "unlockedEvidenceId": "clue_strange_man_festival"
+        "unlockedEvidenceId": "clue_strange_man_festival",
+        "unlockCondition": {
+          "type": "QUESTION_ASKED",
+          "targetId": "q_maggie_01"
+        }
       },
       {
         "id": "q_maggie_03",
-        "text": "Взгляните на опись вещей из её номера. Чего-то не хватает?",
+        "text": "Я прочитал вам всю опись. Чего-то не хватает?",
         "answer": "Кольцо. Тонкое серебряное кольцо на правой руке. Его здесь нет.",
         "unlockCondition": {
           "type": "CLUE_PRESENTED",
@@ -40,8 +44,8 @@
       },
       {
         "id": "q_maggie_05",
-        "text": "Это её фотография с фестиваля. Кольцо на ней?",
-        "answer": "Да, вот, на правой руке. Она никогда с ним не расставалась. Смотрите, как оно отличается от остальных вещей на ней: тонкое, простое.",
+        "text": "Какое украшение было на Кларе в день фестиваля?",
+        "answer": "Утром я видела у неё на правой руке тонкое серебряное кольцо. Она его почти никогда не снимала.",
         "unlockCondition": {
           "type": "CLUE_PRESENTED",
           "targetId": "I01:P08"
@@ -51,13 +55,12 @@
     "clueReactions": [
       {
         "clueId": "D03",
-        "reaction": "В описи нет кольца?! Тонкое серебряное кольцо на правой руке... Его здесь нет.",
-        "unlocksQuestionId": "q_maggie_03",
-        "unlocksEvidenceId": "clue_ring_confirmed_stolen"
+        "reaction": "Подождите. Вы точно всё прочитали? Должна быть ещё одна вещь.",
+        "unlocksQuestionId": "q_maggie_03"
       },
       {
         "clueId": "P08",
-        "reaction": "О, это она на фестивале. Видите кольцо? Она его всегда носила.",
+        "reaction": "Судя по вашему описанию, это платье, в котором она зашла ко мне утром. Я помню, как она собиралась.",
         "unlocksQuestionId": "q_maggie_05"
       }
     ],
@@ -65,16 +68,28 @@
       "type": "ANY_OF",
       "conditions": [
         {
-          "type": "EVIDENCE_VIEWED",
-          "targetId": "C01"
+          "type": "QUESTION_SOLVED",
+          "targetId": "phone_contact_01"
         },
         {
-          "type": "EVIDENCE_VIEWED",
-          "targetId": "D06"
+          "type": "QUESTION_ASKED",
+          "targetId": "q_maggie_01"
         },
         {
-          "type": "EVIDENCE_VIEWED",
-          "targetId": "person:char_maggie"
+          "type": "QUESTION_ASKED",
+          "targetId": "q_maggie_02"
+        },
+        {
+          "type": "QUESTION_ASKED",
+          "targetId": "q_maggie_03"
+        },
+        {
+          "type": "QUESTION_ASKED",
+          "targetId": "q_maggie_04"
+        },
+        {
+          "type": "QUESTION_ASKED",
+          "targetId": "q_maggie_05"
         },
         {
           "type": "EVIDENCE_VIEWED",
@@ -85,7 +100,8 @@
           "targetId": "clue_strange_man_festival"
         }
       ]
-    }
+    },
+    "role": "Подруга Клары"
   },
   {
     "id": "I02",
@@ -152,7 +168,11 @@
       {
         "id": "q_thomas_03",
         "text": "Вы выходили из бара?",
-        "answer": "Нет. Сидел за стойкой, пил пиво."
+        "answer": "Нет. Сидел за стойкой, пил пиво.",
+        "unlockCondition": {
+          "type": "QUESTION_ASKED",
+          "targetId": "q_thomas_02"
+        }
       },
       {
         "id": "q_thomas_04",
