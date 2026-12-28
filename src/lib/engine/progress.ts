@@ -83,7 +83,7 @@ export function unpackProgress(data: ReturnType<typeof packProgress>): Investiga
 // Leave profile saves and unrelated localStorage keys intact.
 export function clearGuestCase(caseId: string) {
   for (const name of ['case_state', 'timer_end', 'terminal_solved', 'player_notes', 'deduction_picks',
-    'unlocked_docs', 'completed_deductions', 'finale_active', 'case_notes']) {
+    'unlocked_docs', 'completed_deductions', 'finale_active', 'case_notes', 'report']) {
     localStorage.removeItem(`arg_${name}_${caseId}`);
   }
   if (caseId === 'case-001') {

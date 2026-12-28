@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 
-const layers = ['viewer', 'mapPreview', 'dialog', 'nested'] as const;
+const layers = ['viewer', 'mapPreview', 'dialog', 'nested', 'blocking'] as const;
 type Layer = typeof layers[number];
 type Handler = { layer: Layer; close: () => void };
 const handlers = new Set<Handler>();

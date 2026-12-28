@@ -3,6 +3,8 @@ import '@fontsource-variable/caveat';
 import '@fontsource/pt-sans/400.css';
 import '@fontsource/pt-sans/700.css';
 import './globals.css';
+import './belmond.css';
+import './investigation.css';
 import type { Metadata } from 'next';
 
 import { accountsEnabled } from '@/lib/auth/availability';

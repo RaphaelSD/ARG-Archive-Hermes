@@ -42,8 +42,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function CasePage({ params }: Props) {
   const user = await getSessionUser();
   const caseId = params.caseId.replace(/^case-/, '');
-  const isDevMode = process.env.NODE_ENV === 'development';
-  const isDemoAllowed = isDemoAllowedForCase(caseId) || isDevMode;
+  const isDemoAllowed = isDemoAllowedForCase(caseId);
 
   const backendSlug = `case-${caseId}`;
   const item = await getArchiveCaseBySlug(backendSlug, user?.id);
@@ -51,11 +50,6 @@ export default async function CasePage({ params }: Props) {
   // If case does not exist in the archive at all: genuine 404
   if (!item) {
     notFound();
-  }
-
-  // In dev environment: grant full access to inspect materials without barriers
-  if (isDevMode) {
-    return <CasePageClient item={{ ...item, status: 'open' }} isGuest={!user} playerEmail={user?.email} userId={user?.id} />;
   }
 
   // If case is locked or user has no clearance: show archival restricted access screen / teaser

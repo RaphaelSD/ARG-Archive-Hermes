@@ -34,10 +34,6 @@ export const archiveCases = case001Archive as Array<any>;
 export const DEMO_CASE_IDS = new Set(FREE_CASE_IDS);
 
 export function isDemoAllowedForCase(caseId: string): boolean {
-  // Global check: in development environment, full access is always granted
-  if (process.env.NODE_ENV === 'development') {
-    return true;
-  }
   const normalizedId = caseId.replace(/^case-/, '');
   return DEMO_CASE_IDS.has(normalizedId);
 }
@@ -53,7 +49,7 @@ export const case001: CaseFile = {
   archiveCode: meta.archiveCode ?? '99-34',
   title: meta.title ?? 'Комната 12',
   status: (meta.status?.toLowerCase() === 'closed' ? 'closed' : meta.status?.toLowerCase() === 'locked' ? 'locked' : 'open') as CaseFile['status'],
-  cover: meta.cover ?? '/images/case-001.jpg',
+  cover: meta.cover ?? '/scenes/room.webp',
   summary: meta.summary ?? '',
   intro: meta.intro ?? {
     investigator: meta.investigator ?? 'Джеймс Келлер',
@@ -407,10 +403,10 @@ const caseCatalog: Record<string, CaseFile> = {
     id: '002',
     number: 'Дело №002',
     archiveCode: 'АРХ-002 / 2009-ОГ',
-    title: 'Крыша Огонька',
+    title: 'Крыша «Огонька»',
     status: 'locked',
-    cover: '/images/case-002.jpg',
-    summary: 'Тело найдено на крыше бара, где Клара Вэнс провела свой последний вечер. Местные говорят о странных звуках, полиция списывает на несчастный случай. Требуется независимый анализ.',
+    cover: '/scenes/neon.webp',
+    summary: 'На крыше бара «Огонёк» нашли тело. Местные говорят о странных звуках, полиция списывает на несчастный случай. Требуется независимый анализ.',
     documents: [
       { id: 'd1', title: 'Заключение эксперта', kind: 'document', meta: '6 стр.' },
       { id: 'd2', title: 'Схема помещения', kind: 'map', meta: 'схема' },

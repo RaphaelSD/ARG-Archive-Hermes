@@ -1,3 +1,4 @@
+import { accountsEnabled } from '@/lib/auth/availability';
 import ArchiveHome from '@/components/ArchiveHome';
 
 export const metadata = {
@@ -12,5 +13,5 @@ export const metadata = {
 };
 
 export default function HomePage() {
-  return <ArchiveHome />;
+  return <ArchiveHome accounts={accountsEnabled()} />;
 }

@@ -111,6 +111,7 @@ export function useCaseEngine({ caseFile, userId }: { caseFile: CaseFile; userId
         localStorage.removeItem(storageKey);
         localStorage.removeItem(pendingKey);
         localStorage.removeItem('arg_timer_end_' + scope);
+        localStorage.removeItem('arg_report_' + scope);
       }
       return true;
     } catch {

@@ -743,6 +743,7 @@
     "unlockCondition": {
       "type": "ALL_OF",
       "conditions": [
+        { "type": "QUESTION_SOLVED", "targetId": "case_completed" },
         {
           "type": "QUESTION_SOLVED",
           "targetId": "archive_hit_A118"
@@ -773,6 +774,7 @@
     "unlockCondition": {
       "type": "ALL_OF",
       "conditions": [
+        { "type": "QUESTION_SOLVED", "targetId": "case_completed" },
         {
           "type": "QUESTION_SOLVED",
           "targetId": "archive_hit_A118"

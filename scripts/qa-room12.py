@@ -9,7 +9,7 @@ URL = "http://127.0.0.1:3000"
 def run(browser, width, account=False):
     context = browser.new_context(viewport={"width": width, "height": 900})
     page = context.new_page()
-    page.set_default_timeout(9500)
+    page.set_default_timeout(15000)
     errors = []
     page.on("request", lambda r: errors.append(r.url) if
             r.url.startswith(("http:", "https:")) and not r.url.startswith(URL + "/") else None)
@@ -31,7 +31,7 @@ def run(browser, width, account=False):
         field.press("Enter")
 
     def tag(value):
-        submit(page.get_by_placeholder("ВВЕДИТЕ ТЕГ"), value)
+        submit(page.get_by_placeholder("Поиск по делу"), value)
 
     def search(value):
         submit(page.get_by_label("Поиск по архиву"), value)
@@ -73,7 +73,7 @@ def run(browser, width, account=False):
     expect(page.get_by_text("Комната 12", exact=True).first).to_be_visible()
     check_width()
     page.locator('a[href="/cases/001"]').first.click()
-    expect(page.get_by_placeholder("ВВЕДИТЕ ТЕГ")).to_be_visible()
+    expect(page.get_by_placeholder("Поиск по делу")).to_be_visible()
     check_width()
     if not account and width == 1440:
         page.evaluate("localStorage.setItem('arg_timer_end_case-001', String(Date.now() - 1000))")
@@ -89,7 +89,7 @@ def run(browser, width, account=False):
     close()
     click("ТЕРМИНАЛ")
     search("чёрная ткань")
-    expect(page.get_by_text("ЗАВЕРШИТЬ РАССЛЕДОВАНИЕ")).to_have_count(0)
+    expect(button("Итоговый отчёт")).to_have_count(0)
     expect(page.get_by_text("Кто из опрошенных", exact=False)).to_have_count(0)
     close()
     # Names must not count as opening the journal or interviewing anyone.
@@ -100,13 +100,13 @@ def run(browser, width, account=False):
     click("Люди")
     expect(button("Клара Вэнс")).to_be_visible()
     click("Джулия Ривз")
-    expect(page.locator("#dossier h2")).to_have_text("Джулия Ривз")
+    expect(page.locator("#dossier .person h2")).to_have_text("Джулия Ривз")
     page.keyboard.press("Escape")
     expect(button("Люди")).to_have_attribute("aria-expanded", "false")
     for name in ["Вэйл", "ВЕЙЛ", "Томас Вэйл", "Вэйл Томас"]:
         tag(name)
         expect(portraits).to_have_count(3)
-        expect(page.locator("#dossier h2")).to_have_text("Томас Вэйл")
+        expect(page.locator("#dossier .person h2")).to_have_text("Томас Вэйл")
         expect(page.locator("#case-viewer h2")).to_have_text("Рапорт патрульного")
     click("ДОПРОСЫ")
     expect(button("Допрос: Томас Вэйл")).to_have_count(0)
@@ -125,6 +125,8 @@ def run(browser, width, account=False):
     click("К звонкам")
     click("Выписка АТС")
     expect(page.locator("#case-viewer h2")).to_contain_text("Детализация")
+    if width < 741:
+        click("Материалы")
     click("Звонки")
     question("00:31")
     tag("P09")
@@ -146,6 +148,10 @@ def run(browser, width, account=False):
     expect(page.get_by_title("Осмотреть: Зеркало")).to_be_visible()
     click("Сравнить")
     expect(page.get_by_role("dialog", name="Сравнение материалов")).to_be_visible()
+    page.get_by_label("Снимок 2", exact=True).select_option("P09")
+    expect(page.locator(".compare-pair img").last).to_have_attribute("src", re.compile("corridor_second_floor"))
+    page.get_by_role("button", name="Увеличить", exact=True).first.click()
+    expect(page.locator(".zoom-bar").first).to_contain_text("150%")
     page.keyboard.press("Escape")
     expect(page.get_by_role("dialog")).to_have_count(0)
     # The close-up must not overwrite the call record underneath the gallery.
@@ -160,7 +166,7 @@ def run(browser, width, account=False):
     page.keyboard.press("Escape")
     expect(page.locator("#case-viewer h2")).to_contain_text("Часы")
     # Pressing Escape with focus on the search field must also work.
-    page.get_by_placeholder("ВВЕДИТЕ ТЕГ").focus()
+    page.get_by_placeholder("Поиск по делу").focus()
     page.keyboard.down("Escape")
     page.keyboard.down("Escape")
     page.keyboard.up("Escape")
@@ -233,7 +239,9 @@ def run(browser, width, account=False):
     expect(page.get_by_role("dialog")).to_have_count(0)
     print("phone, conditional witness and transcript passed")
     tag("опись")
+    click("Дневник")
     page.locator("textarea").fill("Проверить запись в журнале")
+    click("Дневник")
     def pick(name):
         page.get_by_role("dialog").get_by_role("button", name=name, exact=True).click()
 
@@ -251,11 +259,11 @@ def run(browser, width, account=False):
     click("ПРОВЕРИТЬ СВЯЗЬ")
     click("ОТКРЫТЬ АРХИВ")
     search("часы 1")
-    expect(page.get_by_text("SEARCH: ЧАСЫ 1", exact=True)).to_be_visible()
+    expect(page.get_by_text("ЧАСЫ 1", exact=True)).to_be_visible()
     check_width()
     search("часы 2")
-    expect(page.get_by_text("SEARCH: ЧАСЫ 2", exact=True)).to_be_visible()
-    expect(button("ЗАВЕРШИТЬ РАССЛЕДОВАНИЕ")).to_have_count(0)
+    expect(page.get_by_text("ЧАСЫ 2", exact=True)).to_be_visible()
+    expect(button("Итоговый отчёт")).to_have_count(0)
     close()
     print("hotspots, synthesis and archive passed")
     if account:
@@ -294,24 +302,46 @@ def run(browser, width, account=False):
     question("Бармен говорит")
     close()
     click("ТЕРМИНАЛ")
-    field = page.get_by_placeholder("Введите ответ или название...").first
+    field = page.get_by_placeholder("Ваш ответ").first
     submit(field, "никто кроме Лео")
-    expect(button("ЗАВЕРШИТЬ РАССЛЕДОВАНИЕ")).to_have_count(0)
+    expect(button("Итоговый отчёт")).to_have_count(0)
     submit(field, "Никто.")
-    expect(button("ЗАВЕРШИТЬ РАССЛЕДОВАНИЕ")).to_be_visible()
+    expect(button("Итоговый отчёт")).to_be_visible()
     question("Открыть: Финальное аналитическое заключение")
     expect(page.get_by_text("СВОДКА ПО ХРОНОЛОГИИ", exact=False).first).to_be_visible()
     click("ТЕРМИНАЛ")
-    click("ЗАВЕРШИТЬ РАССЛЕДОВАНИЕ")
-    question("Нажмите для мгновенного вывода")
-    expect(page.get_by_text("Личность исполнителя", exact=False).first).to_be_visible()
+    click("Итоговый отчёт")
+    fields = page.locator(".report input")
+    expect(fields).to_have_count(4)
+    expect(page.locator("#materials")).not_to_contain_text("Итоговый отчёт ОВР")
+    expect(page.locator("#materials")).not_to_contain_text("Заметка Келлера")
+    for i, value in enumerate(["удушение","кольцо","3 2 1","нет"]):
+        fields.nth(i).fill(value)
+    click("Сдать отчёт")
+    expect(page.locator('.report [aria-invalid="true"]')).to_have_count(1)
+    click("Карточка A-118")
+    expect(page.locator("#case-viewer article")).to_contain_text("Мелисса")
+    page.reload(wait_until="networkidle")
+    click("Итоговый отчёт")
+    expect(fields.first).to_have_value("удушение")
+    fields.nth(2).fill("1 → 2 → 3")
+    click("Сдать отчёт")
+    expect(page.get_by_text("Возвращение",exact=True)).to_be_visible()
+    click("Дальше")
+    click("Дальше")
+    click("К итогам")
+    expect(page.get_by_text("Демо пройдено",exact=True)).to_be_visible()
+    click("К материалам дела")
+    expect(page.locator("#materials")).to_contain_text("Итоговый отчёт ОВР")
+    click("Итоги")
     if account:
         saved = server()
         assert saved["progress"] == 100 and saved["completedAt"]
-    click("ГЛАВНОЕ МЕНЮ")
+    click("Вернуться в архив")
     expect(page.get_by_text(re.compile("^ПРОЙДЕНО( \\(DEV\\))?$")).first).to_be_visible()
     page.locator('a[href="/cases/001"]').first.click()
-    click("ПЕРЕЗАПУСТИТЬ ДЕЛО ЗАНОВО")
+    page.once("dialog",lambda d:d.accept())
+    click("Начать заново")
     expect(page.locator("textarea")).to_have_value("")
     expect(portraits).to_have_count(2)
     expect(button("ОТКРЫТЬ АРХИВ")).to_have_count(0)
@@ -345,6 +375,7 @@ def guest_privacy(browser):
         response = page.request.post(URL + "/api/" + route, data=payload)
         assert response.status == 403 and "devCode" not in response.json(), route
     assert page.request.post(URL + "/api/payments/fake/mock", data={"action":"succeed"}).status == 404
+    assert page.context.cookies() == []
     page.goto(URL + "/city", wait_until="networkidle")
     expect(page.get_by_label("Квартира Мэгги")).to_have_count(0)
     expect(page.get_by_label("Жилой квартал")).to_be_visible()

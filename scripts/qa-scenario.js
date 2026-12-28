@@ -57,6 +57,8 @@ function actions(s){
     A.push(['deduction',()=>add(s.solvedQuestions,'archive_unlocked')]);
   if(s.solvedQuestions.includes('archive_unlocked'))
     for(const q of term.queries) for(const h of q.archiveHits||[]) A.push([`search ${q.id}`,()=>add(s.solvedQuestions,h)]);
+  if(['Q01','archive_hit_A118','archive_hit_C204','archive_unlocked'].every(id=>s.solvedQuestions.includes(id)))
+    A.push(['report',()=>add(s.solvedQuestions,'case_completed')]);
   return A;
 }
 function run(order){const s=mk();const log=[];let ch=true;
@@ -84,7 +86,7 @@ for(const mode of ['fwd','rev',...Array(200).fill('rand')]){
   if(iD<0 || iQ<0 || !['archive_hit_A118','archive_hit_C204'].every(x=>s.solvedQuestions.includes(x))) bad++;
   for (const id of spoilers) {
     const index=log.indexOf('view '+id);
-    const required=id==='D10'?iQ:iD;
+    const required=id==='D10'?iQ:['A03','N01'].includes(id)?log.indexOf('report'):iD;
     if(index<=required) {bad++;console.log('unreachable or early',id)}
   }
   if(iQ>=0&&iQ<log.indexOf('view D04')) {bad++;console.log('Q01 before D04')}
@@ -96,3 +98,12 @@ const f=run('fwd');console.log('steps',f.log.length,'unsolved locs',locs.filter(
 const s0=mk();console.log('available at start:',docs.filter(d=>d.unlockedByDefault!==false&&!d.unlockCondition||isConditionMet(d.unlockCondition,s0)).map(d=>d.id).join(','));
 
 if(bad) process.exitCode=1;
+
+const {checkReport}=loadEngine('room12-report');
+for (const answers of [
+  ['Удушение.', 'кольцо', '1–2–3', 'Нет'],
+  ['Клару задушили', 'серебряное кольцо', 'один, два и три', 'Недостаточно доказательств'],
+  ['Механическая асфиксия', 'колечко', '123', 'Нельзя']
+]) assert(checkReport(answers).every(Boolean));
+assert(!checkReport(['не удушение','не кольцо','3 2 1','Да']).some(Boolean));
+assert(!checkReport([]).some(Boolean));
