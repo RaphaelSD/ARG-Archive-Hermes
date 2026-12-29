@@ -149,7 +149,7 @@ export default function CaseInvestigationLayout({
       const paging = !fromHotspot && isPhoto(id) && isPhoto(trail[trail.length - 1]);
       return [...(paging ? trail.slice(0, -1) : trail), id];
     });
-    scrollTo(['P01', 'P02', 'P03'].includes(id) ? 'desk' : 'case-viewer');
+    scrollTo(['P01', 'P02', 'P03', 'D04', 'clue_porter_slept'].includes(id) ? 'desk' : 'case-viewer');
   };
   const [activeTab, setActiveTab] = useState<'people' | 'keller' | 'diary'>('people');
   const [selectedCharacterId, setSelectedCharacterId] = useState<string>('char_clara');
@@ -529,15 +529,15 @@ export default function CaseInvestigationLayout({
         go: () => readFile('P01'),
       };
     if (!journalRead) return {
-      text: 'Кто мог попасть на второй этаж? Проверьте записи ночной смены.',
+      text: 'Обе детали осмотрены. Кто поднимался на второй этаж той ночью?',
       hint: 'В материалах гостиницы есть журнал регистрации. Его можно найти по слову «журнал».',
       label: 'К журналу',
       go: () => readFile('D04'),
     };
     if (!porterChecked) return {
-      text: 'Можно ли доверять записи об обходе в 01:20?',
+      text: 'Сверьте запись об обходе в 01:20 с показаниями ночного портье.',
       hint: 'В беседе с портье предъявите журнал регистрации. Уточните, почему запись сделана другой ручкой.',
-      label: 'К опросу',
+      label: 'К портье',
       go: () => openInterview('I04'),
     };
     if (!thomasChecked && !state.askedQuestions.includes('q_thomas_02')) return {

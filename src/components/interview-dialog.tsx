@@ -55,9 +55,9 @@ export function InterviewDialog({
   allUnlockedDocuments,
   onOpenEvidence,
 }: InterviewDialogProps) {
-  const [activeQuestionId, setActiveQuestionId] = useState<string | null>(
-    availableQuestions[0]?.id ?? null
-  );
+  const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
+  // A witness can react to evidence even before the first question.
+  const clueContext = activeQuestionId ?? availableQuestions[0]?.id;
   const byPhone = interview.id === 'I01';
   const speaker = interview.title.replace(/^[^:]+: /, '');
   const transcript = useRef<HTMLDivElement>(null);
@@ -72,19 +72,24 @@ export function InterviewDialog({
       return q ? answers(q) : [];
     })
   );
+  const guideRef = useRef<HTMLDivElement>(null);
   const showLatest = useRef(false);
   useEffect(() => {
     const box = transcript.current;
     if (!box) return;
     box.scrollTop = box.scrollHeight;
     if (showLatest.current && window.innerWidth < 1024) {
-      box.scrollIntoView({ block: 'center' });
+      (guideRef.current ?? box).scrollIntoView({ block: 'center' });
     }
     showLatest.current = false;
   }, [dialogueHistory]);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
-  useEscape(isPickerOpen, () => setIsPickerOpen(false), 'nested');
   const [selectedClueId, setSelectedClueId] = useState<string | null>(null);
+  const closePicker = () => {
+    setSelectedClueId(null);
+    setIsPickerOpen(false);
+  };
+  useEscape(isPickerOpen, closePicker, 'nested');
   const [presentationFeedback, setPresentationFeedback] = useState<{
     matches: boolean;
     text: string;
@@ -104,10 +109,10 @@ export function InterviewDialog({
   };
 
   const handleConfirmPresentClue = () => {
-    if (!activeQuestionId || !selectedClueId) return;
+    if (!clueContext || !selectedClueId) return;
 
     const clue = allUnlockedDocuments.find((d) => d.id === selectedClueId);
-    const result = onPresentClue(interview.id, activeQuestionId, selectedClueId);
+    const result = onPresentClue(interview.id, clueContext, selectedClueId);
 
     setPresentationFeedback({
       matches: result.matches,
@@ -134,9 +139,57 @@ export function InterviewDialog({
       },
     ]);
 
-    setIsPickerOpen(false);
-    setSelectedClueId(null);
+    closePicker();
   };
+
+  // Recompute the next step from the saved case, including a resumed interview.
+  const isPorter = interview.id === 'I04';
+  const hasAnswer = availableQuestions.some(q => askedQuestionIds.includes(q.id));
+  const followUp = isPorter
+    ? availableQuestions.find(q => q.unlockCondition && !askedQuestionIds.includes(q.id))
+    : undefined;
+  const hasStatement = isPorter && allUnlockedDocuments.some(doc => doc.id === 'clue_porter_slept');
+  const compare = isPorter && !followUp && !hasStatement && (hasAnswer || !!presentationFeedback);
+  const otherQuestions = availableQuestions.filter(q => q !== followUp);
+  const presentButton = (
+    <button
+      type="button"
+      className="w-full flex items-center justify-center gap-2 border border-primary/60 bg-primary/10 text-primary px-3 py-2.5 text-sm hover:bg-primary hover:text-primary-foreground"
+      disabled={!clueContext}
+      onClick={() => setIsPickerOpen(true)}
+    >
+      <FileSearch className="size-4" />
+      {byPhone ? 'Обсудить материал' : 'Предъявить улику свидетелю'}
+    </button>
+  );
+  const guide = isPorter && (
+    <div ref={guideRef} className="border-l-2 border-primary pl-3 space-y-2 text-sm text-zinc-100" aria-live="polite">
+      {hasStatement && onOpenEvidence ? (
+        <button type="button" className="border border-primary/60 px-3 py-2 text-sm text-primary" onClick={() => onOpenEvidence('clue_porter_slept')}>
+          Открыть показания Рида
+        </button>
+      ) : followUp ? (
+        <button
+          key={followUp.id}
+          type="button"
+          className="block w-full border border-primary/60 bg-primary/10 p-2.5 text-left hover:bg-primary/20"
+          onClick={() => handleAsk(followUp)}
+        >
+          <strong className="block text-primary">Уточнить</strong>
+          {followUp.text}
+        </button>
+      ) : compare ? (
+        <>
+          <p>{presentationFeedback
+            ? 'Попробуйте другой материал. Где Рид отмечал обходы?'
+            : 'Чем можно проверить слова Рида? Выберите документ и покажите его портье.'}</p>
+          {presentButton}
+        </>
+      ) : (
+        <p>Начните с любого вопроса о ночной смене. Ответ появится в стенограмме.</p>
+      )}
+    </div>
+  );
 
   return (
     <div className="space-y-5">
@@ -271,6 +324,7 @@ export function InterviewDialog({
 
         {/* Right: Question Selector and Clue Presentation */}
         <div className="space-y-4">
+          {guide}
           {/* Questions Box */}
           <div className="border border-border/80 bg-card p-4 space-y-3">
             <span className="text-[11px] font-semibold text-primary uppercase tracking-[0.12em] block border-b border-border/60 pb-1.5">
@@ -278,7 +332,7 @@ export function InterviewDialog({
             </span>
 
             <div className="space-y-2">
-              {availableQuestions.map((q, idx) => {
+              {otherQuestions.map((q, idx) => {
                 const isAsked = askedQuestionIds.includes(q.id);
                 const isCurrent = activeQuestionId === q.id;
 
@@ -310,7 +364,7 @@ export function InterviewDialog({
           </div>
 
           {/* Clue Presentation Trigger */}
-          <div className="border border-border/80 bg-secondary/30 p-4 space-y-3">
+          {!compare && <div className="border border-border/80 bg-secondary/30 p-4 space-y-3">
             <span className="text-[11px] font-semibold text-primary uppercase tracking-[0.12em] block border-b border-border/60 pb-1.5">
               {byPhone ? 'МАТЕРИАЛЫ ДЕЛА' : 'ПРОВЕРКА ПОКАЗАНИЙ'}
             </span>
@@ -320,21 +374,8 @@ export function InterviewDialog({
                 : 'Предъявите документ или фотографию. Если свидетель узнает деталь, появятся уточняющие вопросы.'}
             </p>
 
-            <button
-              type="button"
-              disabled={!activeQuestionId}
-              onClick={() => setIsPickerOpen(true)}
-              className={cn(
-                'w-full flex items-center justify-center gap-2 border px-4 py-2.5 text-xs uppercase tracking-wider transition-colors shadow-sm',
-                activeQuestionId
-                  ? 'border-primary/60 bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground'
-                  : 'border-border/40 text-muted-foreground/40 cursor-not-allowed'
-              )}
-            >
-              <FileSearch className="size-4" />
-              <span>{byPhone ? 'Обсудить материал' : 'Предъявить улику свидетелю'}</span>
-            </button>
-          </div>
+            {presentButton}
+          </div>}
 
           {/* Feedback announcement if presented clue triggered unlock */}
           {presentationFeedback && (
@@ -391,7 +432,7 @@ export function InterviewDialog({
               </div>
               <button
                 type="button"
-                onClick={() => setIsPickerOpen(false)}
+                onClick={closePicker}
                 className="border border-border/60 px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
               >
                 Отмена [✕]
