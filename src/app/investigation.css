@@ -1808,3 +1808,34 @@
     padding: 10px;
   }
 }
+
+.interview-guide {
+  padding-left: 12px;
+  border-left: 3px solid var(--red);
+  font-size: 15px;
+  line-height: 1.4;
+}
+.interview-guide .outline-btn {
+  margin-top: 0;
+  min-height: 44px;
+  width: 100%;
+  justify-content: center;
+}
+.interview-guide p + .outline-btn {
+  margin-top: 10px;
+}
+.follow-up {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #ffab9780;
+  background: #ffab970d;
+  text-align: left;
+}
+.follow-up:hover {
+  background: #ffab971a;
+}
+.follow-up strong {
+  color: #ffab97;
+  font-size: 14px;
+}

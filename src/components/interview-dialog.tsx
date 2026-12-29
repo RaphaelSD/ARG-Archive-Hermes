@@ -44,7 +44,9 @@ export function InterviewDialog({
   allUnlockedDocuments,
   onOpenEvidence,
 }: InterviewDialogProps) {
-  const [activeQuestionId, setActiveQuestionId] = useState<string | null>(availableQuestions[0]?.id ?? null);
+  const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
+  // A witness can react to evidence even before the first question.
+  const clueContext = activeQuestionId ?? availableQuestions[0]?.id;
   const byPhone = interview.id === 'I01';
   const speaker = interview.title.replace(/^[^:]+: /, '');
   const transcript = useRef<HTMLDivElement>(null);
@@ -59,19 +61,24 @@ export function InterviewDialog({
       return q ? answers(q) : [];
     }),
   );
+  const guideRef = useRef<HTMLDivElement>(null);
   const showLatest = useRef(false);
   useEffect(() => {
     const box = transcript.current;
     if (!box) return;
     box.scrollTop = box.scrollHeight;
     if (showLatest.current && window.innerWidth < 900) {
-      box.scrollIntoView({ block: 'center' });
+      (guideRef.current ?? box).scrollIntoView({ block: 'center' });
     }
     showLatest.current = false;
   }, [dialogueHistory]);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
-  useEscape(isPickerOpen, () => setIsPickerOpen(false), 'nested');
   const [selectedClueId, setSelectedClueId] = useState<string | null>(null);
+  const closePicker = () => {
+    setSelectedClueId(null);
+    setIsPickerOpen(false);
+  };
+  useEscape(isPickerOpen, closePicker, 'nested');
   const [presentationFeedback, setPresentationFeedback] = useState<{
     matches: boolean;
     text: string;
@@ -91,10 +98,10 @@ export function InterviewDialog({
   };
 
   const handleConfirmPresentClue = () => {
-    if (!activeQuestionId || !selectedClueId) return;
+    if (!clueContext || !selectedClueId) return;
 
     const clue = allUnlockedDocuments.find((d) => d.id === selectedClueId);
-    const result = onPresentClue(interview.id, activeQuestionId, selectedClueId);
+    const result = onPresentClue(interview.id, clueContext, selectedClueId);
 
     setPresentationFeedback({
       matches: result.matches,
@@ -121,9 +128,57 @@ export function InterviewDialog({
       },
     ]);
 
-    setIsPickerOpen(false);
-    setSelectedClueId(null);
+    closePicker();
   };
+
+  // Recompute the next step from the saved case, including a resumed interview.
+  const isPorter = interview.id === 'I04';
+  const hasAnswer = availableQuestions.some(q => askedQuestionIds.includes(q.id));
+  const followUp = isPorter
+    ? availableQuestions.find(q => q.unlockCondition && !askedQuestionIds.includes(q.id))
+    : undefined;
+  const hasStatement = isPorter && allUnlockedDocuments.some(doc => doc.id === 'clue_porter_slept');
+  const compare = isPorter && !followUp && !hasStatement && (hasAnswer || !!presentationFeedback);
+  const otherQuestions = availableQuestions.filter(q => q !== followUp);
+  const presentButton = (
+    <button
+      type="button"
+      className="outline-btn"
+      disabled={!clueContext}
+      onClick={() => setIsPickerOpen(true)}
+    >
+      <FileSearch size={18} />
+      {byPhone ? 'Обсудить материал' : 'Предъявить улику свидетелю'}
+    </button>
+  );
+  const guide = isPorter && (
+    <div ref={guideRef} className="interview-guide" aria-live="polite">
+      {hasStatement && onOpenEvidence ? (
+        <button type="button" className="outline-btn" onClick={() => onOpenEvidence('clue_porter_slept')}>
+          Открыть показания Рида
+        </button>
+      ) : followUp ? (
+        <button
+          key={followUp.id}
+          type="button"
+          className="follow-up"
+          onClick={() => handleAsk(followUp)}
+        >
+          <strong className="block">Уточнить</strong>
+          {followUp.text}
+        </button>
+      ) : compare ? (
+        <>
+          <p>{presentationFeedback
+            ? 'Попробуйте другой материал. Где Рид отмечал обходы?'
+            : 'Чем можно проверить слова Рида? Выберите документ и покажите его портье.'}</p>
+          {presentButton}
+        </>
+      ) : (
+        <p>Начните с любого вопроса о ночной смене. Ответ появится в стенограмме.</p>
+      )}
+    </div>
+  );
 
   return (
     <div className="interview">
@@ -145,8 +200,9 @@ export function InterviewDialog({
             </div>
           ))}
         </div>
-        <h3>Выберите вопрос</h3>
-        {availableQuestions.map((q, i) => (
+        {guide}
+        <h3>{followUp ? 'Другие вопросы' : 'Выберите вопрос'}</h3>
+        {otherQuestions.map((q, i) => (
           <button
             key={q.id}
             className="question"
@@ -158,10 +214,7 @@ export function InterviewDialog({
             {askedQuestionIds.includes(q.id) && <Check size={17} />}
           </button>
         ))}
-        <button className="outline-btn" disabled={!activeQuestionId} onClick={() => setIsPickerOpen(true)}>
-          <FileSearch size={18} />
-          {byPhone ? 'Обсудить материал' : 'Предъявить улику свидетелю'}
-        </button>
+        {!compare && presentButton}
         {presentationFeedback?.unlockedEvidenceId && onOpenEvidence && (
           <button
             className="text-link"
@@ -172,7 +225,7 @@ export function InterviewDialog({
         )}
       </div>
       {isPickerOpen && (
-        <Window title={byPhone ? 'Выберите материал' : 'Выберите улику'} close={() => setIsPickerOpen(false)}>
+        <Window title={byPhone ? 'Выберите материал' : 'Выберите улику'} close={closePicker}>
           <div className="picker">
             {allUnlockedDocuments.map((doc) => (
               <button
