@@ -78,6 +78,41 @@ export function isConditionMet(
   }
 }
 
+// Room 12 has two independent paths. Optional visits and repeated questions
+// should not dilute progress or reward the same discovery twice.
+function room12Progress(state: InvestigationState): number {
+  const seen = new Set(state.viewedEvidence);
+  const solved = new Set(state.solvedQuestions);
+  const picks = new Set(state.deductionPicks);
+  const archive = solved.has('archive_unlocked');
+  const timeline = solved.has('Q01');
+  const ring = ['D03', 'P06', 'clue_ring_confirmed_stolen'];
+
+  // Later milestones also cover prerequisites omitted from older saves.
+  const evidence = [
+    archive || seen.has('D01'),
+    archive || seen.has('P01'),
+    archive || seen.has('P02') || picks.has('P02'),
+    archive || seen.has('P03') || picks.has('P03'),
+    archive || ring.some(id => seen.has(id) || picks.has(id)),
+    archive || picks.has('P02'),
+    archive || picks.has('P03'),
+    archive || ring.some(id => picks.has(id)),
+    archive,
+  ];
+  const statements = [
+    timeline || seen.has('D04'),
+    timeline || seen.has('clue_porter_slept'),
+    timeline || state.askedQuestions.includes('q_thomas_02'),
+    timeline || state.exploredLocations.includes('loc_lantern_bar'),
+    timeline || seen.has('clue_thomas_left_bar'),
+    timeline,
+  ];
+  const hits = ['archive_hit_A118', 'archive_hit_C204'].filter(id => archive && solved.has(id));
+  // 45 for evidence, 30 for chronology, 20 for archive matches. Completion adds the last 5.
+  return 5 * [...evidence, ...statements].filter(Boolean).length + 10 * hits.length;
+}
+
 /**
  * Расчёт прогресса расследования в процентах (0–100).
  */
@@ -86,6 +121,7 @@ export function calculateProgress(
   state: InvestigationState
 ): number {
   if (state.solvedQuestions.includes('case_completed')) return 100;
+  if (caseFile.id === 'case-001') return room12Progress(state);
   const totalDocs = caseFile.documents.length;
   const totalQuestions = caseFile.terminal?.questions?.length ?? 0;
   const totalDeductions = caseFile.deductions?.length ?? 0;
@@ -117,7 +153,7 @@ export function calculateProgress(
 
   const completedUnits =
     viewedDocsCount + solvedQuestionsCount + completedDeductionsCount + Math.min(askedQuestionsCount, totalInterviews);
-  return Math.min(caseFile.id === 'case-001' ? 99 : 100, Math.max(0, Math.round((completedUnits / totalUnits) * 100)));
+  return Math.min(100, Math.max(0, Math.round((completedUnits / totalUnits) * 100)));
 }
 
 /**

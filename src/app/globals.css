@@ -275,3 +275,31 @@
   color: #743f33;
   transform: rotate(-2deg);
 }
+
+.case-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.case-progress progress {
+  appearance: none;
+  width: clamp(54px, 7vw, 108px);
+  height: 4px;
+  border: none;
+  background: #ffffff30;
+}
+.case-progress progress::-webkit-progress-bar {
+  background: transparent;
+}
+.case-progress progress::-webkit-progress-value {
+  background: #dfbc7a;
+}
+.case-progress progress::-moz-progress-bar {
+  background: #dfbc7a;
+}

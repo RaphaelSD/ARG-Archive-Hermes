@@ -9,12 +9,36 @@ function loadEngine(name) {
   new Function('module','exports','require',js)(m,m.exports,require);
   return m.exports;
 }
-const {isConditionMet} = loadEngine('evaluator');
+const {isConditionMet, calculateProgress} = loadEngine('evaluator');
 const {checkStationCall} = loadEngine('room12-phone');
 const L=n=>JSON.parse(fs.readFileSync(`${root}/content/cases/case-001/${n}.json`,'utf8'));
 const calls=L('calls'),docs=L('documents'),ivs=L('interviews'),locs=L('locations'),term=L('terminal');
 const mk=()=>({viewedEvidence:[],solvedQuestions:[],completedDeductions:[],exploredLocations:[],discoveredHotspots:[],askedQuestions:[],presentedClues:[]});
 const add=(a,x)=>{if(x&&!a.includes(x)){a.push(x);return true}return false};
+// Main-path progress must not depend on optional conversations or repeated visits.
+const progress = state => calculateProgress({id: 'case-001'}, state);
+const pathState = mk();
+assert.equal(progress(pathState), 0);
+pathState.viewedEvidence.push('D01','D01','P01','P02','P03');
+assert.equal(progress(pathState), 20);
+pathState.askedQuestions.push('q_leo_01','q_leo_01');
+assert.equal(progress(pathState), 20);
+pathState.deductionPicks = ['P02','P03','D01'];
+assert.equal(progress(pathState), 30);
+pathState.solvedQuestions.push('archive_unlocked','archive_hit_A118','archive_hit_C204');
+assert.equal(progress(pathState), 65);
+pathState.solvedQuestions.push('Q01');
+assert.equal(progress(pathState), 95);
+assert.equal(progress({...mk(), solvedQuestions: [...pathState.solvedQuestions].reverse()}), 95);
+pathState.solvedQuestions.push('case_completed');
+assert.equal(progress(pathState), 100);
+const events = L('timeline');
+const stamps = events.map(t => t.date + ' ' + t.time.match(/[0-9]{2}:[0-9]{2}/)[0]);
+assert.deepEqual(stamps, [...stamps].sort(), 'Chronology must stay in order across midnight');
+assert.equal(new Set(events.map(t => t.id)).size, events.length);
+const report = docs.find(d => d.id === 'D01').content;
+for (const row of events.filter(t => t.sourceId === 'D01')) assert(report.includes(row.time));
+assert(!isConditionMet(events.find(t => t.id === 'T13').unlockCondition, mk()));
 const station = calls.filter(c => c.relatedIds.includes('D06'));
 const matching = station.filter(c => !checkStationCall(c.time, c.number));
 assert.deepEqual(matching.map(c => c.id), ['C01'], 'Expected a unique match for the notebook');

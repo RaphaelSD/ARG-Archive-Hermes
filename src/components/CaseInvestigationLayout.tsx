@@ -821,7 +821,11 @@ export default function CaseInvestigationLayout({
           <div className="case-brief flex items-center gap-3 border-l-2 border-[#c5a059] px-3 py-2.5">
             <div className="flex-1">
               <div className="flex items-center gap-2 text-xs uppercase font-display tracking-widest text-[#dfbc7a]">
-                <Crosshair size={14}/> Текущая задача
+                <span className="hidden sm:flex items-center gap-1"><Crosshair size={14}/> Текущая задача</span>
+                <span className="case-progress">
+                  Дело {engine.progressPercentage}%
+                  <progress aria-label="Прогресс расследования" max={100} value={engine.progressPercentage} />
+                </span>
               </div>
               <p aria-live="polite" className="mt-1 leading-snug text-[15px] text-zinc-100">{task.text}</p>
             </div>
@@ -901,7 +905,7 @@ export default function CaseInvestigationLayout({
               <article key={currentItem.id} className="case-paper">
                 <header className="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-black/25">
                   <span className="font-display text-sm tracking-wider uppercase">{currentItem.kind === 'call' ? 'Служба связи' : 'Белмонд · ОВР'}</span>
-                  <span className="case-stamp">{currentItem.kind === 'call' ? currentItem.date : 'Копия · 1999'}</span>
+                  <span className="case-stamp">{currentItem.date || 'Копия ОВР'}</span>
                 </header>
                 <div className="whitespace-pre-wrap break-words">{currentItem.content || currentItem.description}</div>
                 {(currentItem.id === 'D03' || currentItem.description?.startsWith('Пометка Келлера.')) && (
@@ -1055,7 +1059,7 @@ export default function CaseInvestigationLayout({
                   {timelineEntries.length > 0 ? (
                     timelineEntries.map((t: any, idx: number) => (
                       <div key={idx} className="border-b border-[#1e232d]/60 pb-1.5">
-                        <div className="text-[#c5a059] text-[10px]">{t.time || t.date}</div>
+                        <div className="text-[#c5a059] text-[10px]">{t.date} · {t.time}</div>
                         <div className="text-zinc-300 mt-0.5">{t.event || t.text}</div>
                       </div>
                     ))
@@ -1430,7 +1434,7 @@ export default function CaseInvestigationLayout({
           <div className="relative z-10 max-w-2xl w-full my-auto flex flex-col items-center text-center space-y-8 font-mono">
             {/* Гриф секретности вверху */}
             <div className="border border-[#c5a059]/40 bg-[#c5a059]/10 px-4 py-1 text-[11px] uppercase tracking-[0.2em] font-semibold text-[#c5a059] animate-pulse">
-              [ СИСТЕМА ОВР // ДЕЛО № 99-34 // ВЕРОЯТНАЯ СЕРИЯ ]
+              Дело № 99-34 · Демо пройдено · 100%
             </div>
 
             {/* Текст TEXT-05 с эффектом печатной машинки */}
