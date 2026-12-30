@@ -348,7 +348,7 @@ function CaseCard({
   // Карточка 1: Дело №001 «Комната 12»
   if (isCase001) {
     return (
-      <div className="group flex min-h-[320px] flex-col justify-between border-2 border-primary/60 bg-card p-4 transition-all hover:border-primary hover:shadow-[0_0_25px_rgba(234,179,8,0.15)] focus:outline-none">
+      <div className="group flex min-h-[320px] flex-col justify-between border border-border/70 bg-card p-4 transition-colors hover:border-[#f34431] has-[:focus-visible]:border-primary">
         <Link href={`/cases/${normalizeCaseId(caseItem.id)}`} className="block focus:outline-none">
           <div className="flex items-center justify-between">
             <span className="label-xs text-primary font-mono font-bold">{caseItem.number}</span>
