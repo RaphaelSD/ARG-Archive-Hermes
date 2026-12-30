@@ -690,7 +690,13 @@ export default function CaseInvestigationLayout({
   const brief = (
     <div className="brief">
       <span aria-live="polite">
-        <strong>Задача Келлера</strong>
+        <span className="brief-heading">
+          <strong>Задача Келлера</strong>
+          <span className="case-progress">
+            Дело {engine.progressPercentage}%
+            <progress aria-label="Прогресс расследования" max={100} value={engine.progressPercentage} />
+          </span>
+        </span>
         {task.text}
       </span>
       {inspectingRoom ? (
@@ -968,7 +974,7 @@ export default function CaseInvestigationLayout({
                   <article className="case-paper">
                     <header>
                       <span>{currentItem.kind === 'call' ? 'Служба связи' : 'Белмонд　/　ОВР'}</span>
-                      <span>{currentItem.date || '12.10.1999'}</span>
+                      <span>{currentItem.date || 'Копия ОВР'}</span>
                     </header>
                     <div>{currentItem.content || currentItem.description}</div>
                     {(currentItem.id === 'D03' ||
@@ -1075,7 +1081,7 @@ export default function CaseInvestigationLayout({
                         availableInterviews.some((iv) => iv.id === id));
                     return (
                       <button key={i} disabled={!clickable} onClick={() => source(id)}>
-                        <time>{t.time}</time>
+                        <time><small className="block">{t.date}</small>{t.time}</time>
                         {t.text}
                         {clickable && <ChevronRight size={16} />}
                       </button>

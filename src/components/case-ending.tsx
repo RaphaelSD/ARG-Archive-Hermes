@@ -124,7 +124,7 @@ export function Ending({
       <section aria-live="polite" key={index}>
         <div className="stripe">
           <p className="eyebrow">
-            {page ? 'Реконструкция　/　0' + (index + 1) + ' из 03' : 'Дело 001　/　Комната 12'}
+            {page ? 'Реконструкция　/　0' + (index + 1) + ' из 03' : 'Дело 001　/　Комната 12　/　100%'}
           </p>
           <h1>{page?.title ?? 'Демо пройдено'}</h1>
           {page && <p>{page.time}</p>}
