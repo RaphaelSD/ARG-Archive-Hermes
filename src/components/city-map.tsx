@@ -12,7 +12,7 @@ const places: Record<string, [string, string]> = {
   loc_bus_booth: ['Таксофон № 14', 'station'],
   loc_festival: ['Riverside', 'festival'],
   loc_clothing_store: ['Магазин', 'map'],
-  loc_maggie_apt: ['Жилой квартал', 'map'],
+  loc_maggie_apt: ['Квартал', 'map'],
 };
 
 export function CityMap({
@@ -30,12 +30,14 @@ export function CityMap({
   onExploreLocation?: (id: string) => void;
   start?: string;
 }) {
-  const [active, setActive] = useState(start ?? locations.find((l) => l.current)?.id);
+  const visited = (loc: CaseLocation) => exploredLocationIds?.includes(loc.id) ?? false;
+  const placesToVisit = locations.filter(l => l.scene);
+  const pending = placesToVisit.filter(l => !visited(l));
+  const [active, setActive] = useState(start ?? pending[0]?.id ?? locations.find(l => l.current)?.id);
   const [inspecting, setInspecting] = useState(false);
   useEscape(inspecting, () => setInspecting(false), compact ? 'mapPreview' : 'nested');
   const selected = locations.find((l) => l.id === active) ?? locations[0];
   if (!selected) return <p>Пока нет доступных мест.</p>;
-  const visited = (loc: CaseLocation) => exploredLocationIds?.includes(loc.id) ?? false;
   const scene = selected.scene;
   const backdrop = '/scenes/' + (places[selected.id]?.[1] || 'map') + '.webp';
   if (inspecting && scene)
@@ -73,21 +75,34 @@ export function CityMap({
           <button
             key={l.id}
             className="pin"
+            data-pin={l.id}
             aria-label={l.name}
+            aria-description={onExploreLocation ? (visited(l) ? 'Осмотрено' : 'Можно осмотреть') : undefined}
             aria-pressed={selected.id === l.id}
             style={{ left: l.x + '%', top: l.y + '%' }}
             onClick={() => setActive(l.id)}
           >
-            <i />
-            {places[l.id]?.[0] || l.name}
-            {visited(l) && <Check size={14} />}
+            {visited(l) ? <Check size={15} /> : <i />}
+            {l.id === 'loc_maggie_apt' && onExploreLocation ? 'Квартира' : places[l.id]?.[0] || l.name}
           </button>
         ))}
+        {onExploreLocation && (
+          <div className="map-guide">
+            <strong aria-live="polite">Осмотрено {placesToVisit.length - pending.length} из {placesToVisit.length}</strong>
+            {visited(selected) && pending.length > 0 ? (
+              <button className="outline-btn map-next" onClick={() => setActive(pending[0].id)}>
+                К следующей метке <ArrowRight size={16} />
+              </button>
+            ) : (
+              <span>{pending.length ? 'Выберите место и нажмите «Осмотреть место».' : 'Все доступные места осмотрены.'}</span>
+            )}
+          </div>
+        )}
       </div>
-      <section>
+      <section aria-live="polite">
         <img src={backdrop} alt="" />
         <div>
-          <p className="eyebrow">{visited(selected) ? 'Место осмотрено' : 'Белмонд'}</p>
+          <p className="eyebrow">{!onExploreLocation ? 'Белмонд' : visited(selected) ? 'Место осмотрено' : 'Можно осмотреть'}</p>
           <h3 className="stripe">{selected.name}</h3>
           <p>{selected.description}</p>
           {onExploreLocation && scene && (
@@ -102,12 +117,11 @@ export function CityMap({
               {visited(selected) ? 'Протокол осмотра' : 'Осмотреть место'}
             </button>
           )}
-          {visited(selected) &&
-            selected.relatedEvidenceIds?.map((id) => (
-              <button className="text-link" key={id} onClick={() => onSelectEvidence?.(id)}>
-                {evidenceTitle(id)}
-              </button>
-            ))}
+          {visited(selected) && selected.relatedEvidenceIds?.map(id => (
+            <button className="text-link" key={id} onClick={() => onSelectEvidence?.(id)}>
+              Изучить: {evidenceTitle(id)}
+            </button>
+          ))}
           {!onExploreLocation && <small>Выберите метку на карте, чтобы прочитать справку.</small>}
         </div>
       </section>
