@@ -1090,6 +1090,11 @@ export default function CaseInvestigationLayout({
       </div>
 
       {synthesisOpen && !isTimerExpired && <Room12Synthesis materials={deductionCandidates} picks={deductionPicks} onPick={engine.setDeductionPicks}
+        onInvestigate={(id) => {
+          setSynthesisOpen(false);
+          if (id === 'P01') searchCase('номер 12');
+          else readFile(id);
+        }}
         onClose={() => setSynthesisOpen(false)} onConfirm={() => {
           engine.solveQuestion('archive_unlocked');
           setSynthesisOpen(false);

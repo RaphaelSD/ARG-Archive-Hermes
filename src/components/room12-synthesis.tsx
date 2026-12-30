@@ -6,9 +6,27 @@ import { useEscape } from './use-escape';
 import type { CaseMaterial } from './CaseInvestigationLayout';
 
 const steps = [
-  { name: 'Обстановка', question: 'Что в комнате специально закрыли от глаз?', hint: 'Осмотрите левую часть общего снимка номера.', answers: ['P02'], options: ['P01','P02','P04','P09','D01'] },
-  { name: 'Время', question: 'Что указывает на намеренную остановку механизма?', hint: 'На общем снимке приблизьте тумбочку у кровати.', answers: ['P03'], options: ['P07','D04','P03','D05','D01'] },
-  { name: 'Пропажа', question: 'Где есть след пропавшей вещи или указание на её отсутствие?', hint: 'Сравните опись личных вещей с актом вскрытия. Подумайте, кто мог видеть Клару в день фестиваля.', answers: ['D03','P06','clue_ring_confirmed_stolen'], options: ['D01','P08','D03','P06','clue_ring_confirmed_stolen','P07'] },
+  {
+    name: 'Обстановка',
+    question: 'Что в комнате специально закрыли от глаз?',
+    hint: 'Осмотрите левую часть общего снимка номера.',
+    answers: ['P02'],
+    options: ['P01', 'P02', 'P04', 'P09', 'D01'],
+  },
+  {
+    name: 'Время',
+    question: 'На каком снимке видно, что часы остановили вручную?',
+    hint: 'На общем снимке приблизьте тумбочку у кровати.',
+    answers: ['P03'],
+    options: ['P07', 'D04', 'P03', 'D05', 'D01'],
+  },
+  {
+    name: 'Пропажа',
+    question: 'Какой материал подтверждает, что одна из вещей Клары пропала?',
+    hint: 'Сравните опись личных вещей с актом вскрытия. Подумайте, кто мог видеть Клару в день фестиваля.',
+    answers: ['D03', 'P06', 'clue_ring_confirmed_stolen'],
+    options: ['D01', 'P08', 'D03', 'P06', 'clue_ring_confirmed_stolen', 'P07'],
+  },
 ];
 
 type Props = {
@@ -16,42 +34,54 @@ type Props = {
   picks: string[];
   onPick: (ids: string[]) => void;
   onClose: () => void;
+  onInvestigate: (id: string) => void;
   onConfirm: () => void;
 };
 
-// Older saves stored an unordered triple. Preserve every valid match in its new slot.
+// Older saves may contain an unordered triple or unverified guesses.
 export function orderPicks(picks: string[]) {
-  const ordered = steps.map(step => picks.find(id => step.answers.includes(id)) ?? '');
-  picks.forEach((id, i) => {
-    if (!ordered[i] && !ordered.includes(id) && steps[i]?.options.includes(id)) ordered[i] = id;
-  });
-  return ordered;
+  return steps.map(step => picks.find(id => step.answers.includes(id)) ?? '');
 }
 
-export function Room12Synthesis({ materials, picks, onPick, onClose, onConfirm }: Props) {
+export function Room12Synthesis({ materials, picks, onPick, onClose, onInvestigate, onConfirm }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEscape(true, onClose, 'nested');
-  const [index, setIndex] = useState(Math.max(0, picks.findIndex(id => !id)));
-  const [checked, setChecked] = useState(false);
+  const matches = steps.map(
+    (s, i) => s.answers.includes(picks[i]) && materials.some(m => m.id === picks[i]),
+  );
+  const count = matches.filter(Boolean).length;
+  const complete = count === steps.length;
+  const [index, setIndex] = useState(() => Math.max(0, matches.indexOf(false)));
+  const [feedback, setFeedback] = useState('');
   const step = steps[index];
-  const matches = steps.map((s, i) => s.answers.includes(picks[i]) && materials.some(m => m.id === picks[i]));
-  const choices = step.options.map(id => materials.find(m => m.id === id)).filter((m): m is CaseMaterial => !!m);
+  const choices = step.options
+    .map(id => materials.find(m => m.id === id))
+    .filter((m): m is CaseMaterial => !!m);
+  const canAnswer = choices.some(m => step.answers.includes(m.id));
   useEffect(() => {
     const node = dialog.current!;
     node.showModal();
     return () => node.close();
   }, []);
+  const selectStep = (i: number) => {
+    setIndex(i);
+    setFeedback('');
+  };
   const choose = (id: string) => {
-    const next = picks.map((prev, i) => i === index ? id : prev === id ? '' : prev);
-    onPick(next);
-    const empty = next.indexOf('');
-    if (empty >= 0) setIndex(empty);
+    if (!step.answers.includes(id)) {
+      setFeedback('Эта улика не отвечает на вопрос. Попробуйте другой материал.');
+      return;
+    }
+    onPick(picks.map((prev, i) => i === index ? id : prev));
+    const next = matches.findIndex((matched, i) => !matched && i !== index);
+    if (next >= 0) setIndex(next);
+    setFeedback(next < 0 ? '' : 'Улика подходит. Выбор сохранён.');
+    dialog.current?.scrollTo({ top: 0 });
   };
-  const check = () => {
-    const wrong = matches.indexOf(false);
-    if (wrong < 0) onConfirm();
-    else { setChecked(true); setIndex(wrong); }
-  };
+  const message = feedback || (complete
+    ? 'Все три улики собраны. Проверьте связь, чтобы открыть поиск по архиву.'
+    : canAnswer ? 'Выберите один материал. Верный ответ сохранится автоматически.'
+    : 'Нужной улики пока нет. Вернитесь к материалам дела.');
 
   return (
     <dialog ref={dialog} aria-labelledby="synthesis-title" onCancel={onClose}
@@ -61,18 +91,19 @@ export function Room12Synthesis({ materials, picks, onPick, onClose, onConfirm }
         <button type="button" onClick={onClose} className="p-2 hover:text-primary" aria-label="Закрыть синтез"><X size={18}/></button>
       </div>
       <div className="space-y-4 p-4 sm:p-5">
-        <p className="text-sm text-zinc-300">Подберите по одному материалу на каждый вопрос. К любому шагу можно вернуться.</p>
+        <p className="text-sm text-zinc-300">Подтверждено {count} из 3</p>
         <div className="grid grid-cols-3 gap-1.5">
           {steps.map((s, i) => (
-            <button key={s.name} type="button" aria-pressed={index === i} onClick={() => setIndex(i)}
-              className="min-w-0 border-b-2 border-white/10 bg-black/20 p-2 text-left text-sm aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary">
-              <span className="flex items-center gap-1 text-xs sm:text-sm"><span className="hidden sm:inline">{checked && matches[i] ? <Check size={15}/> : i + 1}</span>{s.name}</span>
+            <button key={s.name} type="button" aria-pressed={index === i} onClick={() => selectStep(i)}
+              className="min-w-0 border-b-2 border-white/10 bg-black/20 px-1 py-2 sm:px-2 text-left text-sm aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary">
+              <span className="flex items-center gap-1 text-xs sm:text-sm">{matches[i] && <Check size={13} aria-label="Подтверждено"/>}{s.name}</span>
               <span className="block truncate text-xs text-zinc-400">{materials.find(m => m.id === picks[i])?.title.replace(/^.*?: /,'') ?? 'Выбрать'}</span>
             </button>
           ))}
         </div>
         <h3 aria-live="polite" className="font-display text-lg">{step.question}</h3>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <p role="status" className="text-sm text-amber-100">{message}</p>
+        {canAnswer ? <div className="grid gap-2 sm:grid-cols-2">
           {choices.map(m => (
             <button key={m.id} type="button" onClick={() => choose(m.id)} aria-pressed={picks[index] === m.id}
               className="flex items-center gap-3 border border-white/10 bg-[#0c0f14] p-2 text-left text-sm hover:border-primary/50 aria-pressed:border-primary">
@@ -81,15 +112,19 @@ export function Room12Synthesis({ materials, picks, onPick, onClose, onConfirm }
               {m.title}
             </button>
           ))}
-        </div>
-        {checked && !matches[index] && <p role="status" className="text-amber-200 text-sm">Эта улика не отвечает на вопрос. Остальные выбранные материалы сохранены.</p>}
+        </div> : (
+          <button type="button" className="w-full bg-[#d3b071] px-3 py-3 text-sm font-bold text-black"
+            onClick={() => onInvestigate(index === 2 ? 'D03' : 'P01')}>
+            {index === 2 ? 'Открыть опись' : 'Осмотреть номер'}
+          </button>
+        )}
         <details key={index} className="text-sm text-zinc-300">
           <summary className="text-primary cursor-pointer">Где искать ещё?</summary>
           <p className="pt-1">{step.hint}</p>
         </details>
         <div className="flex items-center justify-between gap-2">
           <button onClick={onClose} type="button" className="text-sm text-zinc-300 hover:text-white">К материалам</button>
-          <button onClick={check} type="button" disabled={!picks.every(Boolean)}
+          <button onClick={onConfirm} type="button" disabled={!complete}
             className="bg-[#d3b071] px-4 py-2 font-display text-sm text-black disabled:opacity-50">ПРОВЕРИТЬ СВЯЗЬ</button>
         </div>
       </div>

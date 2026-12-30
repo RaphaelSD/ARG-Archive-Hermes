@@ -124,7 +124,10 @@ export function CityMap({
   onExploreLocation?: (locationId: string) => void;
 }) {
   const allLocations = customLocations || defaultLocations;
+  const sites = allLocations.filter(loc => loc.scene);
+  const pending = sites.filter(loc => !(exploredLocationIds?.includes(loc.id) ?? loc.explored));
   const [active, setActive] = useState(
+    pending[0]?.id ??
     allLocations.find((l) => l.current)?.id ?? allLocations[0]?.id ?? 'archive'
   );
   const [inspectingScene, setInspectingScene] = useState<boolean>(false);
@@ -139,6 +142,8 @@ export function CityMap({
     return loc.explored;
   };
 
+  if (!selected) return <p>Пока нет доступных мест.</p>;
+
   const handleStartInspection = () => {
     if (onExploreLocation && !isExplored(selected)) {
       onExploreLocation(selected.id);
@@ -149,6 +154,12 @@ export function CityMap({
   return (
     <div className={cn('grid gap-5', !compact && 'lg:grid-cols-[minmax(0,1fr)_230px]')}>
       <div className="relative min-w-0 overflow-hidden border border-border/70 bg-background">
+        {onExploreLocation && (
+          <div className="border-b border-border/60 px-3 py-2 text-xs text-zinc-200">
+            <strong className="mr-3 text-primary" aria-live="polite">Осмотрено {sites.length - pending.length} из {sites.length}</strong>
+            {pending.length ? 'Выберите метку без отметки об осмотре.' : 'Все доступные места осмотрены.'}
+          </div>
+        )}
         <div className="relative aspect-[16/11]">
         <CityBackdrop />
 
@@ -163,11 +174,14 @@ export function CityMap({
                 setInspectingScene(false);
               }}
               aria-label={loc.name}
+              data-pin={loc.id}
+              aria-pressed={active === loc.id}
+              aria-description={onExploreLocation ? (explored ? 'Осмотрено' : 'Можно осмотреть') : undefined}
               style={{ left: `${loc.x}%`, top: `${loc.y}%` }}
               className={cn(
-                'absolute -translate-x-1/2 -translate-y-1/2 transition-transform hover:scale-125 z-10',
-                loc.current ? 'text-destructive' : explored ? 'text-primary/70' : 'text-muted-foreground/50',
-                active === loc.id && 'scale-125',
+                'absolute -translate-x-1/2 -translate-y-1/2 grid size-9 place-items-center z-10',
+                explored ? 'text-primary' : 'text-zinc-100',
+                active === loc.id && 'rounded-full border border-primary bg-black/70 text-primary',
               )}
             >
               {!explored && !loc.current && (
@@ -204,7 +218,7 @@ export function CityMap({
 
           <div className={onExploreLocation ? "flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/40" : "hidden"}>
             {/* Linked evidence on location */}
-            {isExplored(selected) && selected.relatedEvidenceIds && selected.relatedEvidenceIds.length > 0 ? (
+            {!inspectingScene && isExplored(selected) && selected.relatedEvidenceIds && selected.relatedEvidenceIds.length > 0 ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-display flex items-center gap-1">
                   <FileText className="size-3 text-primary" /> Улики:
@@ -216,7 +230,7 @@ export function CityMap({
                     onClick={() => onSelectEvidence?.(evId)}
                     className="border border-border/60 bg-secondary/70 px-1.5 py-0.5 text-[10px] font-mono text-primary hover:border-primary transition-colors"
                   >
-                    {evidenceTitle(evId)}
+                    Изучить: {evidenceTitle(evId)}
                   </button>
                 ))}
               </div>
@@ -236,6 +250,12 @@ export function CityMap({
           </div>
 
           {/* Linked people */}
+          {onExploreLocation && !inspectingScene && isExplored(selected) && pending.length > 0 && (
+            <button type="button" onClick={() => setActive(pending[0].id)}
+              className="flex items-center gap-2 border border-primary/50 px-3 py-2 text-sm text-primary hover:bg-primary/10">
+              К следующей метке <ArrowRight size={16} />
+            </button>
+          )}
           {selected.relatedPeople && selected.relatedPeople.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
               <span className="uppercase tracking-wider font-display flex items-center gap-1">
@@ -351,7 +371,7 @@ export function CityMap({
                   'flex w-full items-center justify-between gap-2 border border-transparent px-2.5 py-2 text-left text-sm transition-colors',
                   active === loc.id ? 'border-border/70 bg-secondary/60 text-foreground' : 'text-muted-foreground hover:text-foreground',
                   loc.current && 'text-destructive',
-                  !explored && 'italic opacity-60',
+                  !explored && 'text-zinc-100',
                 )}
               >
                 <span className="flex items-center gap-2">
@@ -359,10 +379,10 @@ export function CityMap({
                   <span>{loc.name}</span>
                 </span>
                 <div className="flex items-center gap-1">
-                  {loc.scene && !explored && (
-                    <span className="size-2 rounded-full bg-primary animate-pulse" title="Требует осмотра" />
+                  {loc.scene && (
+                    <span className="text-xs text-primary">{explored ? 'Осмотрено' : 'Доступно'}</span>
                   )}
-                  {loc.relatedEvidenceIds && loc.relatedEvidenceIds.length > 0 && (
+                  {explored && loc.relatedEvidenceIds && loc.relatedEvidenceIds.length > 0 && (
                     <span className="border border-border/60 px-1 py-0.2 text-[9px] font-mono text-muted-foreground">
                       {loc.relatedEvidenceIds.length} ул.
                     </span>
