@@ -292,6 +292,7 @@ svg {
   justify-content: flex-end;
   padding: clamp(15px, 1.8vw, 34px);
   border: 1px solid #ffffff70;
+  transition: border-color 0.18s ease;
   overflow: hidden;
 }
 .cover img,
@@ -327,14 +328,16 @@ svg {
   font-size: clamp(24px, 2.6vw, 58px);
   margin-top: 5px;
 }
-.cover[data-open='true'] {
-  border-color: var(--red);
-}
-.cover:hover {
-  border-color: white;
-}
-.cover:hover img {
-  transform: scale(1.035);
+@media (hover: hover) {
+  .cover:hover {
+    border-color: white;
+  }
+  .cover[data-open='true']:hover {
+    border-color: var(--red);
+  }
+  .cover:hover img {
+    transform: scale(1.035);
+  }
 }
 .scene-page {
   position: relative;
